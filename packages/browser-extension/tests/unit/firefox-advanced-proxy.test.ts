@@ -70,6 +70,23 @@ beforeEach(() => {
 });
 
 describe('Firefox WebRequest interception engine', () => {
+  it.each([undefined, false, true])('honors URL path and query case in Firefox with caseSensitive=%s', async (caseSensitive) => {
+    const url = 'http://127.0.0.1:3000/API/data?key=AbC';
+    const value = state([{ type: 'block' }]);
+    value.rules[0].match.urlPattern = url;
+    value.rules[0].match.caseSensitive = caseSensitive;
+    vi.mocked(browser.storage.local.get).mockResolvedValue({ proxyAppState: value });
+    await engine.enableAdvancedProxy(89);
+    try {
+      for (const [index, requestedUrl] of [url, url.replace('/API/', '/api/'), url.replace('AbC', 'abc')].entries()) {
+        const request = { ...requestDetails(89, `case-${index}`), url: requestedUrl };
+        expect(await listener(browser.webRequest.onBeforeRequest)(request)).toEqual(index === 0 || !caseSensitive ? { cancel: true } : {});
+      }
+    } finally {
+      await engine.disableAdvancedProxyTransport(89);
+    }
+  });
+
   it('reports a genuine browser-rule setup failure instead of treating cleanup as cancellation', async () => {
     vi.mocked(browser.storage.local.get).mockResolvedValue({ proxyAppState: state([]) });
     vi.mocked(browser.declarativeNetRequest.updateSessionRules).mockRejectedValueOnce(new Error('Browser rules unavailable'));

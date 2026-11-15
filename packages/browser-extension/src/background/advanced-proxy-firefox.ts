@@ -117,7 +117,7 @@ function matchingRules(session: Session, details: RequestDetails): IProxyRule[] 
   const resourceType = normalizeFirefoxResourceType(details.type);
   return [...quickControlRules(session.origin, session.quickControls), ...cachedRules].filter((rule) => rule.enabled
     && rule.match.initiatorOrigins.some((origin) => origin === '*' || origin === session.origin)
-    && globMatches(rule.match.urlPattern, details.url)
+    && globMatches(rule.match.urlPattern, details.url, rule.match.caseSensitive)
     && (!rule.match.methods?.length || rule.match.methods.includes(method))
     && (!rule.match.resourceTypes?.length || rule.match.resourceTypes.some(
       (expected) => normalizeFirefoxResourceType(expected) === resourceType,

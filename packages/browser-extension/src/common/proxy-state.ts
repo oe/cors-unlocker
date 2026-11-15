@@ -2,6 +2,7 @@ import browser from 'webextension-polyfill';
 import type { IRuleItem } from '@/types';
 import { HTTP_TOKEN, isHttpOrigin, isHttpUrl } from './validation';
 import { RESOURCE_TYPES } from './request-match';
+import { BINDING_ERROR, assertScenarioGroups, importScenarioState, safeScenarioError, type ScenarioPackage } from './scenario';
 
 export const APP_STATE_KEY = 'proxyAppState';
 export const LEGACY_BACKUP_KEY = 'legacyBackupV1';
@@ -46,6 +47,8 @@ export interface IProxyRule {
     urlPattern: string;
     methods?: string[];
     resourceTypes?: string[];
+    /** Scenario bindings preserve path/query case; older rules retain case-insensitive glob behavior. */
+    caseSensitive?: boolean;
   };
   actions: IProxyAction[];
   createdAt: number;
@@ -67,6 +70,8 @@ export interface IProxyProfile {
   name: string;
   enabled: boolean;
   ruleIds: string[];
+  /** Optional v1 provenance, not a new global storage schema or a workspace backup. */
+  scenario?: { version: 1; ruleRefs: Record<string, string> };
 }
 
 /** Stored profiles are presented as rule groups. A group never starts a tab session. */
@@ -191,6 +196,11 @@ export function isProxyAppState(value: unknown): value is IProxyAppState {
       && typeof profile.id === 'string' && profile.id.length > 0
       && typeof profile.name === 'string' && profile.name.trim().length > 0 && profile.name.length <= 80
       && typeof profile.enabled === 'boolean'
+      && (profile.scenario === undefined || (!!profile.scenario && profile.scenario.version === 1
+        && !!profile.scenario.ruleRefs && typeof profile.scenario.ruleRefs === 'object'
+        && !Array.isArray(profile.scenario.ruleRefs)
+        && Object.entries(profile.scenario.ruleRefs).every(([ref, id]) => /^r\d+$/.test(ref)
+          && typeof id === 'string')))
       && isStringArray(profile.ruleIds)
       && profile.ruleIds.every((id) => state.rules!.some((rule) => rule.id === id)))
     && state.profiles.length <= 100
@@ -272,6 +282,7 @@ export function isProxyRule(value: unknown): value is IProxyRule {
       && rule.match?.initiatorOrigins?.length === 1 && rule.match.initiatorOrigins[0] === rule.sdkOrigin))
     && !!rule.match
     && typeof rule.match === 'object'
+    && (rule.match.caseSensitive === undefined || typeof rule.match.caseSensitive === 'boolean')
     && isStringArray(rule.match.initiatorOrigins)
     && rule.match.initiatorOrigins.length > 0
     && rule.match.initiatorOrigins.every((origin) => origin === '*' || isHttpOrigin(origin))
@@ -377,12 +388,14 @@ export function getCorsCompatibilityRules(state: IProxyAppState, applyGroups = t
 
 export type ProxyStateOperation =
   | { kind: 'get' }
+  | { kind: 'importScenario'; scenario: ScenarioPackage; bindings: Record<string, string>; expectedState: IProxyAppState }
+  | { kind: 'deleteScenario'; id: string; expectedState: IProxyAppState }
   | { kind: 'recover'; state: IProxyAppState }
   | { kind: 'add'; input: Omit<IProxyRule, 'id' | 'createdAt' | 'updatedAt'>; groupId?: string | null }
   | { kind: 'update'; id: string; update: Partial<Omit<IProxyRule, 'id'>>; groupId?: string | null; sdkOrigin?: string; expectedRule?: IProxyRule }
   | { kind: 'createGroup'; name: string }
   | { kind: 'updateGroup'; id: string; name?: string; enabled?: boolean }
-  | { kind: 'removeGroup'; id: string }
+  | { kind: 'removeGroup'; id: string; expectedState?: IProxyAppState }
   | { kind: 'remove'; id: string; sdkOrigin?: string; expectedRule?: IProxyRule }
   | { kind: 'replace'; state: IProxyAppState }
   | { kind: 'import'; state: IProxyAppState; merge: boolean; expectedState?: IProxyAppState }
@@ -393,6 +406,9 @@ export type ProxyStateOperation =
 
 function assignGroup(state: IProxyAppState, ruleId: string, groupId: string | null): IProxyAppState {
   if (groupId !== null && !state.profiles.some((profile) => profile.id === groupId)) throw new Error('Group no longer exists. Choose another group.');
+  const sourceGroup = state.profiles.find(profile => profile.ruleIds.includes(ruleId));
+  // Moving a paused scenario rule out of its safety gate must not activate it.
+  if (sourceGroup?.scenario && groupId !== sourceGroup.id) throw new Error(BINDING_ERROR);
   return { ...state, profiles: state.profiles.map((profile) => ({
     ...profile, ruleIds: [...profile.ruleIds.filter((id) => id !== ruleId), ...(profile.id === groupId ? [ruleId] : [])],
   })) };
@@ -440,7 +456,10 @@ export async function performProxyStateOperation(operation: ProxyStateOperation)
     if (!isProxyAppState(response?.state)) throw new Error(response?.error || 'Unable to update proxy state.');
     return response.state;
   }
-  const run = writeQueue.then(() => applyStateOperation(operation));
+  const run = writeQueue.then(() => applyStateOperation(operation)).catch(error => {
+    if (operation.kind === 'importScenario' || operation.kind === 'deleteScenario') throw safeScenarioError(error);
+    throw error;
+  });
   // A failed operation must not poison later writes.
   writeQueue = run.catch(() => undefined);
   return run;
@@ -451,6 +470,7 @@ async function applyStateOperation(operation: ProxyStateOperation): Promise<IPro
     if (!isProxyAppState(operation.state) || operation.state.rules.length > operation.state.settings.maxRules) {
       throw new Error('Invalid recovery configuration.');
     }
+    assertScenarioGroups(operation.state);
     const raw = await browser.storage.local.get(APP_STATE_KEY);
     if (isProxyAppState(raw[APP_STATE_KEY])) throw new Error('Configuration already recovered. Reload before making further changes.');
     await browser.storage.local.set({ preRecoveryBackup: { capturedAt: Date.now(), state: raw[APP_STATE_KEY] } });
@@ -469,6 +489,17 @@ async function applyStateOperation(operation: ProxyStateOperation): Promise<IPro
   }
   switch (operation?.kind) {
     case 'get': return current;
+    case 'importScenario':
+      if (JSON.stringify(current) !== JSON.stringify(operation.expectedState)) throw new Error('Workspace changed. Preview the scenario again.');
+      next = importScenarioState(current, operation.scenario, operation.bindings);
+      break;
+    case 'deleteScenario': {
+      if (JSON.stringify(current) !== JSON.stringify(operation.expectedState)) throw new Error('Workspace changed. Preview the scenario again.');
+      const group = current.profiles.find(p => p.id === operation.id);
+      if (!group) throw new Error('Workspace changed. Preview the scenario again.');
+      next = { ...current, profiles: current.profiles.filter(p => p.id !== group.id), rules: current.rules.filter(r => !group.ruleIds.includes(r.id)) };
+      break;
+    }
     case 'add': {
       const now = Date.now();
       next = { ...current, rules: [...current.rules, { ...operation.input,
@@ -503,11 +534,15 @@ async function applyStateOperation(operation: ProxyStateOperation): Promise<IPro
       } : profile) };
       break;
     }
-    case 'removeGroup':
+    case 'removeGroup': {
       if (!current.profiles.some((profile) => profile.id === operation.id)) throw new Error('Group no longer exists. Choose another group.');
-      // Rules retain their individual switch state and become ungrouped.
-      next = { ...current, profiles: current.profiles.filter((profile) => profile.id !== operation.id) };
+      // Ordinary groups retain switches; scenario deletion must not resume a paused fault.
+      const group = current.profiles.find(profile => profile.id === operation.id)!;
+      if (group.scenario && JSON.stringify(current) !== JSON.stringify(operation.expectedState)) throw new Error('Workspace changed. Preview the scenario again.');
+      next = { ...current, profiles: current.profiles.filter((profile) => profile.id !== operation.id),
+        rules: group.scenario ? current.rules.filter(rule => !group.ruleIds.includes(rule.id)) : current.rules };
       break;
+    }
     case 'remove':
       next = { ...current, rules: current.rules.filter((rule) => rule.id !== operation.id),
         profiles: current.profiles.map((profile) => ({ ...profile, ruleIds: profile.ruleIds.filter((id) => id !== operation.id) })) };
@@ -565,7 +600,11 @@ async function applyStateOperation(operation: ProxyStateOperation): Promise<IPro
     }
     default: throw new Error('Unsupported proxy state operation.');
   }
+  next = { ...next, profiles: next.profiles.map(profile => profile.scenario ? { ...profile,
+    scenario: { ...profile.scenario, ruleRefs: Object.fromEntries(Object.entries(profile.scenario.ruleRefs).filter(([, id]) => profile.ruleIds.includes(id))) },
+  } : profile) };
   if (!isProxyAppState(next)) throw new Error('Invalid rule or configuration. Use HTTP(S) page origins, valid headers and supported actions.');
+  assertScenarioGroups(next);
   if (next.rules.length > next.settings.maxRules && next.rules.length > current.rules.length) {
     throw new Error(`Maximum limit of ${next.settings.maxRules} rules reached`);
   }

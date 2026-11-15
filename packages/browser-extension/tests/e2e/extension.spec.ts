@@ -168,7 +168,8 @@ test('enables a Playground example with one native approval and runs saved rules
       type: 'getAdvancedProxyStatus', payload: { tabId: id },
     }), peerId)).toMatchObject({ phase: 'connected', recording: false, captureEnabled: true });
     expect(JSON.parse(await request(peer))).toEqual({ source: 'Wireflip', mocked: true });
-    await unrelated.goto('http://127.0.0.2:' + address.port + '/peer');
+    // macOS only routes 127.0.0.1 by default; localhost remains a distinct origin.
+    await unrelated.goto('http://localhost:' + address.port + '/peer');
     expect(await unrelated.evaluate(async () => (await fetch('/probe')).text())).toBe('{"source":"server"}');
     const tabId = await getTabId(origin + '/playground/');
     await popup.goto('chrome-extension://' + extensionId + '/src/popup/index.html?tabId=' + tabId);

@@ -27,6 +27,22 @@ function rule(overrides: Partial<IProxyRule> = {}): IProxyRule {
 }
 
 describe('proxy DNR compiler', () => {
+  it('preserves exact URL case for opted-in rules and defaults legacy rules to insensitive matching', () => {
+    const url = 'http://127.0.0.1:3000/API/data?key=AbC';
+    const exact = rule({ match: { initiatorOrigins: ['*'], urlPattern: url, caseSensitive: true } });
+    const [compiled] = compileProxyRules([exact]);
+    expect(compiled.condition.isUrlFilterCaseSensitive).toBe(true);
+    const regex = new RegExp(compiled.condition.regexFilter!, compiled.condition.isUrlFilterCaseSensitive ? '' : 'i');
+    expect(regex.test(url)).toBe(true);
+    expect(regex.test(url.replace('/API/', '/api/'))).toBe(false);
+    expect(regex.test(url.replace('AbC', 'abc'))).toBe(false);
+    expect(compileProxyRules([rule()])[0].condition.isUrlFilterCaseSensitive).toBe(false);
+    const sessions = new Map([[9, { origin: 'https://app.example.com', quickControls: EMPTY_QUICK_CONTROLS }]]);
+    exact.match.initiatorOrigins = ['https://app.example.com'];
+    exact.actions = [{ type: 'cors', allowOrigin: '*', allowCredentials: false, allowHeaders: [], allowMethods: ['GET'] }];
+    expect(compileFirefoxSessionCors([exact], tabs, sessions)[0].condition.isUrlFilterCaseSensitive).toBe(true);
+  });
+
   it('compiles header actions with page, URL, method, and resource matching', () => {
     const [compiled] = compileProxyRules([rule()]);
     expect(compiled.condition).toMatchObject({

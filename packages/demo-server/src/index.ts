@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { serve } from '@hono/node-server';
 import type { Context } from 'hono';
 import { config } from './config';
+import { installScenarioFixtures } from './scenarios';
 import { 
   mockUsers, 
   findUserById, 
@@ -33,7 +34,10 @@ app.use('*', async (c: Context, next) => {
   const start = Date.now();
   await next();
   const duration = Date.now() - start;
-  console.log(`[${new Date().toISOString()}] ${c.req.method} ${c.req.url} - ${c.res.status} (${duration}ms)`);
+  // Scenario fixtures never log incoming query strings, headers or arbitrary path suffixes.
+  const scenarioRequest = /^\/(?:scenarios(?:\/|$)|scenario-api(?:\/|$))/.test(c.req.path);
+  const loggedUrl = scenarioRequest ? '[local scenario fixture]' : c.req.url;
+  console.log(`[${new Date().toISOString()}] ${c.req.method} ${loggedUrl} - ${c.res.status} (${duration}ms)`);
 });
 
 /**
@@ -357,6 +361,8 @@ app.get('/api/large', (c: Context) => {
     size: JSON.stringify(largeArray).length,
   }));
 });
+
+installScenarioFixtures(app);
 
 // Start server
 const port = config.port;

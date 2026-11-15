@@ -115,7 +115,7 @@ function matchingRules(session: IAdvancedProxySession, params: IRequestPausedPar
   const resourceType = normalizeResourceType(params.resourceType);
   return [...quickControlRules(session.origin, session.quickControls), ...cachedRules].filter((rule) => rule.enabled
     && rule.match.initiatorOrigins.some((origin) => origin === '*' || origin === session.origin)
-    && globMatches(rule.match.urlPattern, params.request.url)
+    && globMatches(rule.match.urlPattern, params.request.url, rule.match.caseSensitive)
     && (!rule.match.methods?.length || rule.match.methods.includes(method))
     && (!rule.match.resourceTypes?.length || rule.match.resourceTypes.some(
       (expected) => normalizeResourceType(expected) === resourceType,

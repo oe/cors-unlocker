@@ -33,6 +33,26 @@ beforeEach(() => {
 });
 afterEach(async () => { await engine.disableAdvancedProxyTransport(9); });
 
+it.each([undefined, false, true])('honors URL path and query case in Chrome with caseSensitive=%s', async (caseSensitive) => {
+  const url = 'http://127.0.0.1:3000/API/data?key=AbC';
+  const state = migrateLegacyState([], {}, 1);
+  state.rules = [{ id: 'exact', name: 'Exact scenario', source: 'user', enabled: true, createdAt: 1, updatedAt: 1,
+    match: { initiatorOrigins: ['https://example.com'], urlPattern: url, caseSensitive },
+    actions: [{ type: 'networkFailure', reason: 'Failed' }] }];
+  vi.mocked(ensureProxyAppState).mockResolvedValueOnce(state);
+  await engine.enableAdvancedProxy(9);
+  for (const [index, requestedUrl] of [url, url.replace('/API/', '/api/'), url.replace('AbC', 'abc')].entries()) {
+    const requestId = `case-${index}`;
+    await event({ tabId: 9 }, 'Fetch.requestPaused', { requestId, resourceType: 'Fetch',
+      request: { url: requestedUrl, method: 'GET', headers: {} } });
+    if (index === 0 || !caseSensitive) {
+      expect(debuggerApi.sendCommand).toHaveBeenLastCalledWith({ tabId: 9 }, 'Fetch.failRequest', { requestId, errorReason: 'Failed' });
+    } else {
+      expect(debuggerApi.sendCommand).toHaveBeenLastCalledWith({ tabId: 9 }, 'Fetch.continueRequest', { requestId });
+    }
+  }
+});
+
 describe('pending Chrome attachments', () => {
   it.each(['navigation', 'stop', 'close'] as const)('cancels a pending attachment on %s', async (reason) => {
     let finish!: () => void;

@@ -31,7 +31,13 @@ Organize rules by scenario, such as Local development or Staging. In the workspa
 
 Turning a group off pauses all its saved rules while remembering each individual switch. Turning it back on restores only the rules that were already on. Popup and Inspector show groups relevant to the current site, with **Group paused** beside paused rules. Group switches affect all matching supported tabs. Restoring a group automatically prepares its enabled rules, including mocks and delays.
 
-Deleting a group moves its rules to **Ungrouped**, retaining individual switches. Enabled rules in a paused group resume, as the deletion dialog explains. No rules are deleted. Grouping does not change execution priority or request matching. Export/import includes group membership and paused states; merge retains current settings and merges groups by ID, including imported group switches.
+Deleting an ordinary group moves its rules to **Ungrouped**, retaining individual switches. Enabled rules in a paused group resume, as the deletion dialog explains. Scenario-imported groups are different: deleting one removes its rules instead of resuming a paused fault. Grouping does not change execution priority or request matching. Export/import includes group membership and paused states; merge retains current settings and merges groups by ID, including imported group switches.
+
+## Local scenario packages (development candidate)
+
+Workspace → **Scenario packages** shares one selected group as versioned data, separate from a full workspace backup. Source addresses, arbitrary headers/bodies, names, ownership and history are omitted. Authors may add reviewed synthetic defaults; receivers bind exact loopback addresses, preview changes and save a paused new group with new IDs before explicitly enabling it. Stop/delete and verify fresh upstream data to recover.
+
+Try the three [synthetic HTTP examples](examples/scenarios/README.md) with the existing demo server. [Design, limits and usage](docs/scenarios.md) explain the default omissions and Chrome/Firefox capability differences. This local candidate is not published, and it is not HAR or WebSocket replay.
 
 ## Popup debugging controls
 

@@ -1,0 +1,56 @@
+{
+  "format": "wireflip-scenario",
+  "version": 1,
+  "name": "Slow request and fresh recovery",
+  "purpose": "Make an actual request slower than the sample page client deadline, then stop the fault and obtain new data. Delay is not an HTTP error or offline simulation.",
+  "prerequisites": [
+    "Chrome or the supported Firefox delay subset. Run the local demo server /scenarios/ page with explicit server fixtures off.",
+    "b1 is the local page origin; b2 is the exact /scenario-api/slow URL. The page aborts incomplete requests after 400 ms.",
+    "Confirm Probe slow normally returns fresh HTTP 200."
+  ],
+  "steps": [
+    "Import, fill b1/b2, review and save as a paused new group.",
+    "Verify the paused import has no network effect. Explicitly enable it and wait for preparation.",
+    "Select Probe slow. Inspect the client-timeout state after 400 ms.",
+    "Pause the group and repeat Probe slow. Then select Recovery \u00b7 fetch new data."
+  ],
+  "expected": [
+    "Enabled: a 1200 ms delay exceeds the client deadline; page reports Client timeout with no completed response body.",
+    "Paused: Probe slow returns fresh HTTP 200 promptly. Recovery returns another new timestamp and sequence.",
+    "A matching second tab can also be affected while enabled; unrelated origins must not match. Cleanup by pausing or deleting the scenario with its rules."
+  ],
+  "requirements": [
+    "delay"
+  ],
+  "bindings": [
+    {
+      "key": "b1",
+      "kind": "origin"
+    },
+    {
+      "key": "b2",
+      "kind": "url"
+    }
+  ],
+  "rules": [
+    {
+      "ref": "r1",
+      "enabled": true,
+      "match": {
+        "initiatorOrigins": [
+          "{{b1}}"
+        ],
+        "urlPattern": "{{b2}}",
+        "methods": [
+          "GET"
+        ]
+      },
+      "actions": [
+        {
+          "type": "delay",
+          "milliseconds": 1200
+        }
+      ]
+    }
+  ]
+}

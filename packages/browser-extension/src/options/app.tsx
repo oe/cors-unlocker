@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { WorkspaceRuleEditor } from './workspace-rule-editor';
 import { WorkspaceHeader } from './workspace-header';
 import { RecoveryPanel } from './recovery-panel';
+import { ScenarioDialog } from './scenario-dialog';
 import { dataStorage } from '@/common/storage';
 import { APP_STATE_KEY, isProxyAppState, type IProxyProfile, type IProxyAppState, type IProxyRule } from '@/common/proxy-state';
 import { ACTION_TEMPLATES, draftFromRule, EMPTY_DRAFT, type RuleDraft } from '@/components/rule-dialog';
@@ -41,7 +42,8 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [collapsed, setCollapsed] = useState<string[]>([]);
-  const [groupDialog, setGroupDialog] = useState<{ kind: 'create' | 'rename' | 'remove'; profile?: IProxyProfile } | null>(null);
+  const [groupDialog, setGroupDialog] = useState<{ kind: 'create' | 'rename' | 'remove'; profile?: IProxyProfile; expectedState?: IProxyAppState } | null>(null);
+  const [scenario, setScenario] = useState<{ groupId?: string } | null>(null);
   const [groupName, setGroupName] = useState('');
   const [groupError, setGroupError] = useState('');
   useEffect(() => {
@@ -55,7 +57,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
     void browser.storage.local.set({ collapsedRuleGroups: next }).catch((error) => setMessage(String(error)));
   };
   const openGroup = (kind: 'create' | 'rename' | 'remove', profile?: IProxyProfile) => {
-    setGroupName(profile?.name || ''); setGroupError(''); setGroupDialog({ kind, profile });
+    setGroupName(profile?.name || ''); setGroupError(''); setGroupDialog({ kind, profile, expectedState: structuredClone(state) });
   };
   const changeGroup = async (payload: unknown, inDialog = false): Promise<boolean> => {
     setBusy(true); setMessage(''); setGroupError('');
@@ -166,6 +168,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
   return <div className="flex h-full min-h-0 min-w-0 flex-col">
     <WorkspaceHeader><div ref={setHeaderTarget} className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
       {!draft ? <><h2 className="text-sm font-semibold">{t('Rules')}</h2><Badge variant="secondary">{state.rules.length}</Badge></> : null}
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => leave(() => setScenario({}))}>{t('Scenario packages')}</Button>
     </div></WorkspaceHeader>
     <div className="relative grid min-h-0 min-w-0 flex-1 grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)]">
     <aside aria-label={t("Rule list")} className={cn('flex min-h-0 min-w-0 flex-col border-r', draft && 'max-md:hidden')}>
@@ -200,7 +203,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
             </button>
             <div className="ml-auto flex shrink-0 items-center gap-1">
             <Switch size="sm" checked={profile.enabled} disabled={busy} aria-label={t('Enable group {name}', { name: profile.name })} onCheckedChange={(enabled) => void changeGroup({ kind: 'updateGroup', id: profile.id, enabled })} />
-            <Button variant="ghost" size="icon-sm" disabled={busy} title={t('Create rule in {name}', { name: profile.name })} aria-label={t('Create rule in {name}', { name: profile.name })} onClick={() => leave(() => setDraft({ ...EMPTY_DRAFT, groupId: profile.id }))}><Plus /></Button>
+            <Button variant="ghost" size="icon-sm" disabled={busy} title={t('Create rule in {name}', { name: profile.name })} aria-label={t('Create rule in {name}', { name: profile.name })} onClick={() => leave(() => setDraft({ ...EMPTY_DRAFT, groupId: profile.id, ...(profile.scenario ? {caseSensitive:true} : {}) }))}><Plus /></Button>
             <Button variant="ghost" size="icon-sm" disabled={busy} title={t('Rename group {name}', { name: profile.name })} aria-label={t('Rename group {name}', { name: profile.name })} onClick={() => openGroup('rename', profile)}><Pencil /></Button>
             <Button variant="ghost" size="icon-sm" disabled={busy} title={t('Delete group {name}', { name: profile.name })} aria-label={t('Delete group {name}', { name: profile.name })} onClick={() => openGroup('remove', profile)}><Trash2 /></Button>
             </div>
@@ -220,17 +223,18 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
         onSaved={async (rule, groupId) => { await reload(); if (rule) setDraft({ ...draftFromRule(rule, state.profiles), ...(groupId !== undefined ? { groupId } : {}) }); setMessage('Rule saved.'); }} /> :
         welcome}
     </div>
+    {scenario ? <ScenarioDialog state={state} reload={reload} initialGroup={scenario.groupId} close={() => setScenario(null)} /> : null}
     {message ? <Alert role={message === 'Rule saved.' ? 'status' : 'alert'} className="pointer-events-none absolute bottom-16 right-4 max-w-[min(24rem,calc(100%-2rem))] shadow-sm"><AlertDescription>{translateError(message)}</AlertDescription></Alert> : null}
     <Dialog open={!!groupDialog} onOpenChange={(open) => { if (!busy && !open) setGroupDialog(null); }}><DialogContent>
       <form onSubmit={async (event) => {
         event.preventDefault();
         if (!groupDialog || busy) return;
-        const payload = groupDialog.kind === 'create' ? { kind: 'createGroup', name: groupName } : groupDialog.kind === 'rename' ? { kind: 'updateGroup', id: groupDialog.profile?.id, name: groupName } : { kind: 'removeGroup', id: groupDialog.profile?.id };
+        const payload = groupDialog.kind === 'create' ? { kind: 'createGroup', name: groupName } : groupDialog.kind === 'rename' ? { kind: 'updateGroup', id: groupDialog.profile?.id, name: groupName } : { kind: 'removeGroup', id: groupDialog.profile?.id, expectedState: groupDialog.expectedState };
         if (await changeGroup(payload, true)) {
           setGroupDialog(null);
         }
       }} className="space-y-4">
-        <DialogHeader><DialogTitle>{t(groupDialog?.kind === 'remove' ? 'Delete group?' : groupDialog?.kind === 'rename' ? 'Rename group' : 'New group')}</DialogTitle><DialogDescription>{t(groupDialog?.kind === 'remove' ? 'Rules move to Ungrouped and keep their switches. Enabled rules in a paused group will resume. No rules are deleted.' : 'Group off pauses its rules without changing their switches.')}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{t(groupDialog?.kind === 'remove' ? 'Delete group?' : groupDialog?.kind === 'rename' ? 'Rename group' : 'New group')}</DialogTitle><DialogDescription>{t(groupDialog?.kind === 'remove' ? groupDialog.profile?.scenario ? 'Delete this group and all its rules?' : 'Rules move to Ungrouped and keep their switches. Enabled rules in a paused group will resume. No rules are deleted.' : 'Group off pauses its rules without changing their switches.')}</DialogDescription></DialogHeader>
         {groupDialog?.kind !== 'remove' ? <><label htmlFor="group-name" className="text-sm font-medium">{t('Group name')}</label><Input id="group-name" autoFocus maxLength={80} value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder={t('For example, Staging')} /></> : <p className="text-sm font-medium">{groupDialog.profile?.name}</p>}
         {groupError ? <p role="alert" className="text-sm text-destructive">{translateError(groupError)}</p> : null}
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setGroupDialog(null)}>{t('Cancel')}</Button><Button type="submit" variant={groupDialog?.kind === 'remove' ? 'destructive' : 'default'} disabled={busy || (groupDialog?.kind !== 'remove' && !groupName.trim())}>{t(groupDialog?.kind === 'remove' ? 'Delete group' : groupDialog?.kind === 'rename' ? 'Save name' : 'Create group')}</Button></DialogFooter>

@@ -11,7 +11,7 @@ export function explainRuleMatch(rule: IProxyRule, origin: string, request: { ur
   if (!rule.enabled) reasons.push('Rule is disabled');
   if (ruleGroup(rule.id, profiles)?.enabled === false) reasons.push('Group paused');
   if (!ruleAppliesToOrigin(rule, origin)) reasons.push('Page origin does not match');
-  if (!globMatches(rule.match.urlPattern, request.url)) reasons.push('Request URL does not match');
+  if (!globMatches(rule.match.urlPattern, request.url, rule.match.caseSensitive)) reasons.push('Request URL does not match');
   if (rule.match.methods?.length && !rule.match.methods.includes(request.method.toUpperCase())) reasons.push('HTTP method does not match');
   const normalize = (value: string) => {
     const type = normalizeResourceType(value);

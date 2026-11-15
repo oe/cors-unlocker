@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Wireflip scenario lab · Sample data</title>
+  <style>
+    :root{font:16px/1.5 system-ui,sans-serif;color:#172033;background:#f4f6fa;color-scheme:light}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;padding:36px 20px}h1{font-size:30px;letter-spacing:-.03em;margin:12px 0}h2{font-size:17px}p{max-width:75ch}.eyebrow{font-size:12px;font-weight:700;letter-spacing:.09em;color:#356f60}.muted{color:#526179}.card{background:white;border:1px solid #d9e0ea;border-radius:14px;padding:22px;margin:20px 0}.controls{display:flex;gap:10px;flex-wrap:wrap}button{font:inherit;background:#176556;color:white;border:1px solid #176556;border-radius:8px;padding:9px 13px;cursor:pointer}button.secondary{background:white;color:#172033;border-color:#c7d0df}button:disabled{opacity:.5;cursor:wait}button:focus-visible{outline:3px solid #5bbda4;outline-offset:2px}output{display:block;min-height:50px;font-weight:650;margin-top:18px}pre{max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 ui-monospace,monospace;background:#f4f6fa;padding:14px;border-radius:8px}label{display:block;margin:10px 0}code{overflow-wrap:anywhere}[data-kind=stale],[data-kind=http-error],[data-kind=network-error],[data-kind=timeout]{color:#9d3b19}[data-kind=fresh]{color:#176556}footer{font-size:13px}.details{font-size:14px}
+  </style>
+</head>
+<body><main>
+  <div class="eyebrow">WIREFLIP · SAMPLE DATA · LOOPBACK ONLY</div>
+  <h1>Pass a failure to the next developer</h1>
+  <p class="muted">A synthetic HTTP dashboard for checking scenario handoffs. No account, real market data, order execution or trading system is connected</p>
+  <section class="card" aria-labelledby="probe-title">
+    <h2 id="probe-title">DEMO-USD · synthetic quote</h2>
+    <p class="muted">Bind the scenario to this page origin and its exact API URL. All four normal endpoints return fresh HTTP 200; only an enabled rule changes them</p>
+    <div class="controls">
+      <button data-route="data">Fetch data</button>
+      <button class="secondary" data-route="http">Probe HTTP</button>
+      <button class="secondary" data-route="network">Probe network</button>
+      <button class="secondary" data-route="slow">Probe slow</button>
+      <button class="secondary" id="recover">Recovery · fetch new data</button>
+    </div>
+    <output id="result" role="status" aria-live="polite" data-kind="idle">Ready to fetch sample data</output>
+    <p id="semantics" class="details muted">A rule hit alone is not proof: inspect the actual response and the state shown here</p>
+    <pre id="payload" aria-label="Actual response">No request yet</pre>
+    <p class="details">Page origin: <code id="origin"></code><br>Last requested URL: <code id="url">—</code></p>
+  </section>
+  <section class="card">
+    <h2>Separate failure meanings</h2>
+    <ul>
+      <li><strong>Stale HTTP 200:</strong> the request succeeds, but <code>updatedAt</code> is more than 30 seconds old</li>
+      <li><strong>HTTP 503:</strong> fetch resolves to a response with status 503</li>
+      <li><strong>Network failure:</strong> fetch rejects without an HTTP response</li>
+      <li><strong>Client timeout:</strong> this page aborts a slow request after 400 ms. A delay rule is not an HTTP 503 or an offline mock</li>
+    </ul>
+    <p class="details muted">Firefox response-body replacement contacts the upstream server and preserves its status. It cannot faithfully synthesize HTTP 503 or an offline mock. Use the explicitly labeled server fixture below to inspect those semantics; do not silently substitute it for an unsupported scenario</p>
+    <label><input id="server-fixtures" type="checkbox"> Use explicit local server fixtures (stale / HTTP 503 / slow only)</label>
+    <p class="details muted">With this option, Fetch data uses <code>/scenario-api/stale</code>, Probe HTTP uses <code>/scenario-api/unavailable</code>, and Probe slow uses <code>/scenario-api/slow-fixture</code>. Probe network stays a normal successful endpoint and requires a supported network-failure rule</p>
+  </section>
+  <footer class="muted">Clean up: stop or delete the imported scenario group, uncheck server fixtures, then select Recovery. A new timestamp and sequence prove a new normal response. Navigation and other tabs sharing this exact origin may also match enabled rules</footer>
+</main><script src="/scenarios/app.js"></script></body></html>

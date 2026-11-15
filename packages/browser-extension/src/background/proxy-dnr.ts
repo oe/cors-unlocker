@@ -31,7 +31,7 @@ function createCondition(rule: IProxyRule, tabs: ScopedTab[]): chrome.declarativ
   if (!global && tabIds.length === 0) return null;
   return {
     ...(rule.match.urlPattern === '*' ? { urlFilter: '*' } : { regexFilter: globToRegex(rule.match.urlPattern) }),
-    isUrlFilterCaseSensitive: false,
+    isUrlFilterCaseSensitive: rule.match.caseSensitive ?? false,
     ...(!global ? { tabIds } : {}),
     requestMethods: rule.match.methods?.length ? rule.match.methods.map((method) => method.toLowerCase()) as chrome.declarativeNetRequest.RequestMethod[] : undefined,
     resourceTypes: toDnrResourceTypes(rule.match.resourceTypes),

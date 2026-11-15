@@ -86,3 +86,17 @@ it('labels replacement of an existing rule as an update', async () => {
   await sdk('requestRule', { id: 'owned', rule });
   expect(approve.mock.calls.at(-1)?.[0].info).toMatchObject({ title: 'Update this rule?', button: 'Update rule' });
 });
+
+it('does not log scenario files, local bindings or private preview snapshots, including failures', async () => {
+  const { logger } = await import('../../src/common/logger');
+  const debug = vi.spyOn(logger,'debug').mockImplementation(() => undefined);
+  const error = vi.spyOn(logger,'error').mockImplementation(() => undefined);
+  const canary = 'PRIVATE_SCENARIO_CANARY_8391';
+  const payload = {kind:'importScenario',scenario:{name:canary},bindings:{b1:canary},expectedState:{rules:[{name:canary}]}};
+  vi.mocked(performProxyStateOperation).mockRejectedValueOnce(new Error(canary));
+  const result = await onRuntimeMessage({type:'proxyStateOperation',payload},{url:browser.runtime.getURL('src/options/index.html')});
+  expect(JSON.stringify(result)).not.toContain(canary);
+  expect(JSON.stringify(debug.mock.calls)).not.toContain(canary);
+  expect(error.mock.calls.map(call => call.map(value => String(value)).join(' ')).join('\n')).not.toContain(canary);
+  debug.mockRestore(); error.mockRestore();
+});

@@ -1,0 +1,92 @@
+{
+  "format": "wireflip-scenario",
+  "version": 1,
+  "name": "HTTP error versus network failure",
+  "purpose": "Distinguish a synthetic HTTP 503 response from a rejected fetch without an HTTP response. These fault semantics are deliberately separate.",
+  "prerequisites": [
+    "Use Chrome for equivalent synthetic HTTP status and reasoned network failure. Firefox must reject this package rather than silently convert it.",
+    "Run /scenarios/ with explicit server fixtures off. b1 is the local page origin; b2 is the exact /scenario-api/http URL and b5 is the exact /scenario-api/network URL.",
+    "Confirm Probe HTTP and Probe network normally return fresh HTTP 200."
+  ],
+  "steps": [
+    "Import, bind b1/b2/b5, review the synthetic b3/b4 defaults and save as a paused new group.",
+    "Explicitly enable the group and wait for preparation.",
+    "Select Probe HTTP and inspect the actual status and body. Then select Probe network.",
+    "Pause the group. Repeat both probes and select Recovery \u00b7 fetch new data."
+  ],
+  "expected": [
+    "Probe HTTP: fetch resolves with status 503 and a synthetic error body; page reports HTTP 503.",
+    "Probe network: fetch rejects without an HTTP response; page reports Network failure. It must not report HTTP 503.",
+    "After pausing, both endpoints return normal HTTP 200 and recovery obtains a new timestamp. Leave the group paused or delete it with its rules."
+  ],
+  "requirements": [
+    "reasoned-network-failure",
+    "synthetic-response"
+  ],
+  "bindings": [
+    {
+      "key": "b1",
+      "kind": "origin"
+    },
+    {
+      "key": "b2",
+      "kind": "url"
+    },
+    {
+      "key": "b3",
+      "kind": "headers",
+      "default": "{\"Content-Type\": \"application/json\", \"Cache-Control\": \"no-store\"}"
+    },
+    {
+      "key": "b4",
+      "kind": "body",
+      "default": "{\"sampleData\": true, \"error\": \"Synthetic service unavailable\"}"
+    },
+    {
+      "key": "b5",
+      "kind": "url"
+    }
+  ],
+  "rules": [
+    {
+      "ref": "r1",
+      "enabled": true,
+      "match": {
+        "initiatorOrigins": [
+          "{{b1}}"
+        ],
+        "urlPattern": "{{b2}}",
+        "methods": [
+          "GET"
+        ]
+      },
+      "actions": [
+        {
+          "type": "mockResponse",
+          "status": 503,
+          "headers": "{{b3}}",
+          "body": "{{b4}}"
+        }
+      ]
+    },
+    {
+      "ref": "r2",
+      "enabled": true,
+      "match": {
+        "initiatorOrigins": [
+          "{{b1}}"
+        ],
+        "urlPattern": "{{b5}}",
+        "methods": [
+          "GET"
+        ]
+      },
+      "actions": [
+        {
+          "type": "networkFailure",
+          "reason": "Failed"
+        }
+      ]
+    }
+  ]
+}

@@ -68,6 +68,7 @@ export type RuleDraft = {
   enabled: boolean;
   origins: string;
   urlPattern: string;
+  caseSensitive?: boolean;
   methods: string;
   resourceTypes: string[];
   actions: string;
@@ -93,6 +94,7 @@ export function draftFromRule(rule: IProxyRule, profiles?: IProxyProfile[]): Rul
     enabled: rule.enabled,
     origins: rule.match.initiatorOrigins.join(', '),
     urlPattern: rule.match.urlPattern,
+    caseSensitive: rule.match.caseSensitive,
     methods: rule.match.methods?.join(', ') || '',
     resourceTypes: [...(rule.match.resourceTypes || [])],
     actions: JSON.stringify(rule.actions, null, 2),
@@ -176,7 +178,7 @@ export function RuleEditorForm({
       if (!/^https?:$/.test(new URL(testUrl).protocol) || !/^https?:$/.test(new URL(testOrigin).protocol)) throw new Error('Enter an HTTP or HTTPS page origin and request URL.');
       const rule: IProxyRule = {
         id: 'preview', name: form.name, enabled: true, source: 'user', createdAt: 0, updatedAt: 0,
-        match: { initiatorOrigins: splitList(form.origins) || [], urlPattern: form.urlPattern, methods: splitList(form.methods)?.map((method) => method.toUpperCase()), resourceTypes: form.resourceTypes },
+        match: { caseSensitive: form.caseSensitive, initiatorOrigins: splitList(form.origins) || [], urlPattern: form.urlPattern, methods: splitList(form.methods)?.map((method) => method.toUpperCase()), resourceTypes: form.resourceTypes },
         actions: [],
       };
       const reasons = explainRuleMatch(rule, new URL(testOrigin).origin, { url: testUrl, method: testMethod, resourceType: testType }, __TARGET__ === 'firefox');
@@ -233,6 +235,7 @@ export function RuleEditorForm({
             match: {
               initiatorOrigins: origins,
               urlPattern: form.urlPattern.trim(),
+              ...(form.caseSensitive !== undefined ? { caseSensitive: form.caseSensitive } : {}),
               methods: splitList(form.methods)?.map((method) => method.toUpperCase()),
               resourceTypes: form.resourceTypes.length > 0 ? form.resourceTypes : undefined,
             },
@@ -261,7 +264,7 @@ export function RuleEditorForm({
           </Field>
           {profiles ? <Field>
             <FieldLabel htmlFor="rule-group">{t('Group')}</FieldLabel>
-            <select id="rule-group" className={cn('h-9 w-full rounded-md border bg-background px-3 text-sm', renderWorkspace && 'h-8')} value={selectedGroup?.id || ''} onChange={(event) => setForm({ ...form, groupId: event.target.value })}>
+            <select id="rule-group" className={cn('h-9 w-full rounded-md border bg-background px-3 text-sm', renderWorkspace && 'h-8')} value={selectedGroup?.id || ''} disabled={!!profiles.find(profile => profile.id === draft?.groupId)?.scenario} onChange={(event) => setForm({ ...form, groupId: event.target.value })}>
               <option value="">{t('Ungrouped')}</option>
               {profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
             </select>
@@ -272,13 +275,13 @@ export function RuleEditorForm({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="rule-origins">{t("Page origins")}</FieldLabel>
-              <Input id="rule-origins" value={form.origins} onChange={(event) => setForm({ ...form, origins: event.target.value })} placeholder="https://app.example.com or *" />
-              <FieldDescription>{t("Comma-separated origins. Use * only when every page should match.")}</FieldDescription>
+              <Input id="rule-origins" value={form.origins} onChange={(event) => setForm({ ...form, origins: event.target.value })} placeholder={form.caseSensitive ? 'http://localhost:3000' : 'https://app.example.com or *'} />
+              <FieldDescription>{t(form.caseSensitive ? 'Scenario scope uses loopback origins only. Wildcards are not allowed.' : 'Comma-separated origins. Use * only when every page should match.')}</FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="rule-pattern">{t("Request URL pattern")}</FieldLabel>
-              <Input id="rule-pattern" value={form.urlPattern} onChange={(event) => setForm({ ...form, urlPattern: event.target.value })} placeholder="*://api.example.com/*" />
-              <FieldDescription>{t("Use * as a wildcard. Matching is case-insensitive.")}</FieldDescription>
+              <Input id="rule-pattern" value={form.urlPattern} onChange={(event) => setForm({ ...form, urlPattern: event.target.value })} placeholder={form.caseSensitive ? 'http://localhost:3000/data' : '*://api.example.com/*'} />
+              <FieldDescription>{t(form.caseSensitive ? 'Scenario URLs are exact and case-sensitive. Wildcards are not allowed.' : 'Use * as a wildcard. Matching is case-insensitive.')}</FieldDescription>
             </Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -292,12 +295,12 @@ export function RuleEditorForm({
               <MultiSelectField
                 id="rule-resources"
                 label={t("Resource types")}
-                options={RESOURCE_TYPES}
+                options={form.caseSensitive ? ['Fetch', 'XHR'] : RESOURCE_TYPES}
                 value={form.resourceTypes}
                 allLabel={t("All resource types")}
                 onChange={(resourceTypes) => setForm({ ...form, resourceTypes })}
               />
-              <FieldDescription>{isFirefox ? t("Firefox reports Fetch and XMLHttpRequest together as XHR.") : t("Choose one or more CDP resource types; no selection matches all.")}</FieldDescription>
+              <FieldDescription>{form.caseSensitive ? "Fetch / XHR" : isFirefox ? t("Firefox reports Fetch and XMLHttpRequest together as XHR.") : t("Choose one or more CDP resource types; no selection matches all.")}</FieldDescription>
             </Field>
           </div>
 </FieldGroup>;

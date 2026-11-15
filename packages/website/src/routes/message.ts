@@ -224,9 +224,17 @@ function sendMessage2ext(method: string, payload?: any, timeout?: number) {
       
       // Check for runtime errors (connection issues)
       if (extObject.runtime.lastError) {
+        // New Chrome versions transport rejected listener promises through lastError
+        // instead of the polyfill response envelope above. Preserve typed cancellation.
+        const message = extObject.runtime.lastError.message || 'Connection failed';
+        try {
+          const error: unknown = JSON.parse(message);
+          if (error && typeof error === 'object' && 'type' in error && 'message' in error
+            && typeof error.type === 'string' && typeof error.message === 'string') return reject(error);
+        } catch { /* Non-JSON browser failures remain communication errors. */ }
         return reject({
           type: 'communication-failed',
-          message: extObject.runtime.lastError.message || 'Connection failed'
+          message
         });
       }
       

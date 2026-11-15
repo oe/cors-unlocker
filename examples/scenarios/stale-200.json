@@ -1,0 +1,68 @@
+{
+  "format": "wireflip-scenario",
+  "version": 1,
+  "name": "Stale successful data",
+  "purpose": "Reproduce an HTTP 200 that is semantically unusable because its synthetic quote timestamp is old. This is HTTP data freshness only, not a market-feed or trading test.",
+  "prerequisites": [
+    "Run the local demo server and open /scenarios/ in Chrome. Use sample data only.",
+    "Leave the explicit server-fixtures checkbox off. Bind b1 to your page origin and b2 to its exact /scenario-api/data URL.",
+    "Confirm an ordinary Fetch data request is fresh before enabling this scenario."
+  ],
+  "steps": [
+    "Import the package, fill b1 and b2, review synthetic headers/body defaults and save as a paused new group.",
+    "Check that Fetch data still returns fresh HTTP 200 while the group is paused.",
+    "Explicitly enable the group and wait for rule preparation, then select Fetch data.",
+    "Pause the group, then select Recovery \u00b7 fetch new data."
+  ],
+  "expected": [
+    "Enabled: actual HTTP 200 and a body with sampleData true and updatedAt 946684800000; the page reports stale data.",
+    "Paused: a new upstream HTTP 200 with an advancing timestamp and sequence; the page reports recovered with new data.",
+    "Cleanup: leave the group paused or delete the scenario and its rules; do not leave a fault enabled."
+  ],
+  "requirements": [
+    "synthetic-response"
+  ],
+  "bindings": [
+    {
+      "key": "b1",
+      "kind": "origin"
+    },
+    {
+      "key": "b2",
+      "kind": "url"
+    },
+    {
+      "key": "b3",
+      "kind": "headers",
+      "default": "{\"Content-Type\": \"application/json\", \"Cache-Control\": \"no-store\"}"
+    },
+    {
+      "key": "b4",
+      "kind": "body",
+      "default": "{\"sampleData\": true, \"source\": \"synthetic-scenario\", \"symbol\": \"DEMO-USD\", \"price\": 42.25, \"updatedAt\": 946684800000, \"sequence\": 0}"
+    }
+  ],
+  "rules": [
+    {
+      "ref": "r1",
+      "enabled": true,
+      "match": {
+        "initiatorOrigins": [
+          "{{b1}}"
+        ],
+        "urlPattern": "{{b2}}",
+        "methods": [
+          "GET"
+        ]
+      },
+      "actions": [
+        {
+          "type": "mockResponse",
+          "status": 200,
+          "headers": "{{b3}}",
+          "body": "{{b4}}"
+        }
+      ]
+    }
+  ]
+}

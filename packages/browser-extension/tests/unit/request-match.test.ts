@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeResourceType, toDnrResourceTypes } from '../../src/common/request-match';
+import { globMatches, normalizeResourceType, toDnrResourceTypes } from '../../src/common/request-match';
 
 describe('request match normalization', () => {
+  it('matches exact scenario path and query case while preserving the legacy default', () => {
+    const url = 'http://127.0.0.1:3000/API/data?key=AbC';
+    expect(globMatches(url, url, true)).toBe(true);
+    for (const other of [url.replace('/API/', '/api/'), url.replace('AbC', 'abc')]) {
+      expect(globMatches(url, other, true)).toBe(false);
+      expect(globMatches(url, other)).toBe(true);
+      expect(globMatches(url, other, false)).toBe(true);
+    }
+    expect(globMatches(url, `${url}1`, true)).toBe(false);
+  });
+
   it('normalizes Chrome and Firefox resource names into portable values', () => {
     expect(normalizeResourceType('main_frame')).toBe('Document');
     expect(normalizeResourceType('xmlhttprequest')).toBe('XHR');

@@ -1,5 +1,6 @@
 import { reconcileSavedRuleRuntime, retrySavedRuleTab } from './saved-rule-runtime';
 import { needsProxy } from '@/common/quick-controls';
+import { safeScenarioError } from '@/common/scenario';
 import { normalizeSdkRule, ownedSdkRule, applySdkRule, sdkRuleResult } from './rule-approval';
 import { approveSdkOperation, sdkApprovalInfo, resolveSdkApproval, type SdkApprovalInfo } from './sdk-approval';
 import { getSiteAccess, updateSiteAccess, ownsSdkRule } from '@/common/sdk-access';
@@ -375,7 +376,9 @@ export async function onRuntimeMessage(
   try {
     if (!message) return;
     
-    logger.debug('Runtime message received:', message, sender);
+    // State operations can include a private preview snapshot and local bindings.
+    logger.debug('Runtime message received:', message.type === 'proxyStateOperation'
+      ? { type: message.type, kind: message.payload?.kind } : message, sender);
 
     // Validate internal message sender
     if (message.type !== 'sdkRequest' && !isValidExtensionSender(sender)) {
@@ -546,8 +549,10 @@ export async function onRuntimeMessage(
         return;
     }
   } catch (error) {
-    logger.error('Error handling runtime message:', error);
-    const messageText = error instanceof Error ? error.message : 'Unknown error';
+    const reported = message?.type === 'proxyStateOperation' && ['importScenario', 'deleteScenario'].includes(message.payload?.kind)
+      ? safeScenarioError(error) : error;
+    logger.error('Error handling runtime message:', reported);
+    const messageText = reported instanceof Error ? reported.message : 'Unknown error';
     return message?.type === 'sdkRequest' ? { error: { type: 'invalid-request', message: messageText } } : { error: messageText };
   }
 }

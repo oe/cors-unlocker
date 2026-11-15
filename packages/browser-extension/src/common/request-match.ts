@@ -90,6 +90,6 @@ export function globToRegex(pattern: string): string {
   return `^${escaped}$`;
 }
 
-export function globMatches(pattern: string, value: string): boolean {
-  return new RegExp(globToRegex(pattern), 'i').test(value);
+export function globMatches(pattern: string, value: string, caseSensitive = false): boolean {
+  return new RegExp(globToRegex(pattern), caseSensitive ? '' : 'i').test(value);
 }
