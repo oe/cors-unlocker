@@ -2,7 +2,7 @@ import { reconcileSavedRuleRuntime, retrySavedRuleTab } from './saved-rule-runti
 import { needsProxy } from '@/common/quick-controls';
 import { safeScenarioError } from '@/common/scenario';
 import { normalizeSdkRule, ownedSdkRule, applySdkRule, sdkRuleResult } from './rule-approval';
-import { approveSdkOperation, sdkApprovalInfo, resolveSdkApproval, type SdkApprovalInfo } from './sdk-approval';
+import { approveSdkOperation, runSdkOperation, sdkApprovalInfo, resolveSdkApproval, type SdkApprovalInfo } from './sdk-approval';
 import { getSiteAccess, updateSiteAccess, ownsSdkRule } from '@/common/sdk-access';
 import browser from 'webextension-polyfill';
 import type { IRuleItem } from '@/types';
@@ -32,6 +32,7 @@ import {
   updateProxyRule,
   performProxyStateOperation,
   isRuleEnabled,
+  siteCorsRule,
 } from '@/common/proxy-state';
 
 // Allowed external origins for security
@@ -179,11 +180,9 @@ export async function onExternalMessage(
         const requestingTab = await browser.tabs.get(sender.tab.id);
         if (!requestingTab.url) throw new Error('Missing requesting page.');
         if (new URL(requestingTab.url).origin !== origin) throw new Error('Legacy website requests can only change their own top-level origin.');
-        const result = await approveSdkOperation({ tabId: sender.tab.id, requesterOrigin: new URL(requestingTab.url).origin,
-          userActivated: true, forceConfirmation: true,
-          info: { origin, title: method === 'enable' ? 'Enable CORS?' : 'Disable CORS?', button: 'Allow change',
-            name: `Legacy website request via ${senderOrigin}`, actions: [], reason: 'This changes the saved CORS setting for the target site.' } },
-          () => handleToggleRule(origin, method, payload));
+        const result = await changeSiteCors(origin, sender.tab.id, requestingTab.windowId, method === 'enable', payload, {
+          hosted: true, userActivated: true,
+        });
         if (result && typeof result === 'object' && 'error' in result) throw new Error(JSON.stringify(result.error));
         return result;
       }
@@ -211,30 +210,35 @@ async function handleGetRule(origin: string): Promise<IRuleItem | null> {
   return rule || null;
 }
 
-async function handleToggleRule(
-  origin: string, 
-  method: 'enable' | 'disable', 
-  payload: any
-): Promise<{ enabled: boolean; credentials: boolean }> {
-  const params: Partial<IRuleItem> = { 
-    origin, 
-    disabled: method === 'disable' 
+async function changeSiteCors(origin: string, tabId: number, parentWindowId: number | undefined, enabled: boolean,
+  data: { credentials?: boolean; reason?: string } | undefined,
+  client: { userActivated: boolean; hosted?: boolean; expiresAt?: number }) {
+  const current = await ensureProxyAppState();
+  const rule = siteCorsRule(current, origin);
+  const action = rule?.actions[0];
+  // The hosted API historically retains the current credential setting when omitted.
+  const credentials = client.hosted && typeof data?.credentials !== 'boolean'
+    ? (action?.type === 'cors' ? action.allowCredentials : current.settings.dftEnableCredentials)
+    : data?.credentials === true;
+  const apply = async () => {
+    const state = await performProxyStateOperation({ kind: 'siteCors', origin, enabled, credentials,
+      expectedRule: rule, ownNewRule: !client.hosted, expiresAt: client.expiresAt });
+    await reconcileSavedRuleRuntime(state);
+    const saved = siteCorsRule(state, origin);
+    const active = !!saved && isRuleEnabled(saved, state.profiles);
+    const cors = saved?.actions[0];
+    return { enabled: active, credentials: active && cors?.type === 'cors' && cors.allowCredentials };
   };
-  
-  if (payload && typeof payload.credentials === 'boolean') {
-    params.credentials = payload.credentials;
+  if (!enabled) {
+    if (!client.userActivated && ((rule && !ownsSdkRule(rule, origin)) || !(await getSiteAccess(origin)).trusted))
+      throw new Error('Request a change from a click or keyboard action on this page.');
+    return runSdkOperation(tabId, origin, 'CORS disabled', apply);
   }
-  
-  const success = await toggleRuleViaOrigin(params);
-  if (!success) {
-    throw new Error(JSON.stringify({
-      message: `Failed to ${method} CORS for origin: ${origin}`,
-      type: 'inner-error',
-    }));
-  }
-  
-  // Return current status after the operation
-  return await isOriginEnabled(origin);
+  return approveSdkOperation({ tabId, parentWindowId, requesterOrigin: origin, userActivated: client.userActivated,
+    sensitive: credentials, forceConfirmation: client.hosted || (!!rule && !ownsSdkRule(rule, origin)),
+    expiresAt: client.expiresAt, info: { origin, title: 'Enable CORS?', button: 'Allow change',
+      name: rule?.name ?? 'CORS repair', pattern: rule?.match.urlPattern, credentials, actions: [],
+      reason: typeof data?.reason === 'string' ? data.reason.trim().slice(0, 160) : undefined } }, apply);
 }
 
 async function isOriginEnabled(origin: string) {
@@ -270,14 +274,8 @@ async function handleSdkRequest(
   const data = message.payload?.data;
   if (JSON.stringify(data ?? null).length > 65_536) throw new Error('SDK request exceeds the 64 KB limit.');
   const authorize = (info: Omit<SdkApprovalInfo, 'origin'>, execute: () => Promise<unknown>, sensitive = false) =>
-    approveSdkOperation({ tabId: sender.tab!.id!, requesterOrigin: origin,
+    approveSdkOperation({ tabId: sender.tab!.id!, parentWindowId: sender.tab!.windowId, requesterOrigin: origin,
       userActivated: message.payload?.userActivated === true, supportsApproval: message.payload?.supportsApproval === true, info: { ...info, origin }, sensitive }, execute);
-  const corsRule = async () => {
-    const rule = (await ensureProxyAppState()).rules.find(rule => rule.source === 'legacy-cors' && rule.match.initiatorOrigins[0] === origin);
-    if (rule && !ownsSdkRule(rule, origin)) throw new Error('This saved CORS rule predates website ownership or was created manually. Open Wireflip → Rules to change it. To let this website create a new rule, delete the old CORS rule there and retry; trusting the site does not transfer ownership.');
-    return rule;
-  };
-  const corsStatus = async () => ({ origin, cors: await isOriginEnabled(origin), advancedMode: getAdvancedProxyStatus(sender.tab!.id!).phase });
   const sensitiveRule = (actions: ReturnType<typeof normalizeSdkRule>['actions']) => actions.some(action =>
     action.type === 'cors' && action.allowCredentials || action.type === 'setRequestHeaders'
       && Object.keys(action.headers).some(name => /^(authorization|cookie)$/i.test(name))
@@ -301,27 +299,18 @@ async function handleSdkRequest(
         ...(data?.ruleId ? { rule: rule ? { id: rule.id, enabled, ready: enabled && (!needsProxy(rule) || execution.phase === 'connected' && execution.origin === origin && execution.captureEnabled !== false), error: execution.error } : null } : {}),
       };
     }
-    case 'requestCors': {
-      await corsRule();
-      const credentials = data?.credentials === true;
-      return authorize({ title: 'Enable CORS?', button: 'Allow change', name: 'CORS repair', actions: [],
-        credentials, reason: typeof data?.reason === 'string' ? data.reason.trim().slice(0, 160) : '' }, async () => {
-        await corsRule();
-        const state = await performProxyStateOperation({ kind: 'legacyPatch', intent: 'upsert', sdkOrigin: origin,
-          rule: { origin, disabled: false, credentials } });
-        await reconcileSavedRuleRuntime(state);
-        return corsStatus();
-      }, credentials);
-    }
+    case 'requestCors':
     case 'disableCors': {
-      await corsRule();
-      return authorize({ title: 'Disable CORS?', button: 'Allow change', name: 'CORS repair', actions: [] }, async () => {
-        await corsRule();
-        const state = await performProxyStateOperation({ kind: 'legacyPatch', intent: 'upsert', sdkOrigin: origin,
-          rule: { origin, disabled: true } });
-        await reconcileSavedRuleRuntime(state);
-        return corsStatus();
+      // wireflip@0.2 waits 60s for requestCors and 5s for disableCors.
+      const enabled = method === 'requestCors';
+      const now = Date.now();
+      const receivedAt = Number.isFinite(message.payload?.receivedAt) ? Math.min(message.payload.receivedAt, now) : now;
+      const expiresAt = message.payload?.supportsApproval === true ? undefined : receivedAt + (enabled ? 50_000 : 4_000);
+      const cors = await changeSiteCors(origin, sender.tab.id, sender.tab.windowId, enabled, data, {
+        userActivated: message.payload?.userActivated === true, expiresAt,
       });
+      if (cors && typeof cors === 'object' && 'error' in cors) return cors;
+      return { origin, cors, advancedMode: getAdvancedProxyStatus(sender.tab.id).phase };
     }
     case 'requestRule':
     case 'createRuleDraft': {

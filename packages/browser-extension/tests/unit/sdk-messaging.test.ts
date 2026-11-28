@@ -2,7 +2,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import browser from 'webextension-polyfill';
 const state = vi.hoisted(() => ({ rules: [] as any[], profiles: [] as any[] }));
 const approve = vi.hoisted(() => vi.fn());
-vi.mock('../../src/background/sdk-approval', () => ({ approveSdkOperation: approve, sdkApprovalInfo: vi.fn(), resolveSdkApproval: vi.fn() }));
+vi.mock('../../src/background/sdk-approval', () => ({
+  approveSdkOperation: approve, sdkApprovalInfo: vi.fn(), resolveSdkApproval: vi.fn(),
+  runSdkOperation: (_tab: number, _origin: string, _label: string, execute: () => Promise<unknown>) => execute(),
+}));
 vi.mock('../../src/background/saved-rule-runtime', () => ({ reconcileSavedRuleRuntime: vi.fn(), reconcileSavedRuleTab: vi.fn(), retrySavedRuleTab: vi.fn() }));
 vi.mock('../../src/background/rule-runtime-bridge', () => ({ resumeSavedRuleRuntime: vi.fn() }));
 vi.mock('../../src/background/advanced-proxy', () => ({ getAdvancedProxyStatus: () => ({ phase: 'disabled' }), disableAdvancedProxyTransport: vi.fn(), clearRequestLog: vi.fn(), disableAdvancedProxy: vi.fn(), enableAdvancedProxy: vi.fn(), getRequestLog: vi.fn(), updateQuickControls: vi.fn() }));
@@ -24,11 +27,26 @@ beforeEach(() => {
   vi.clearAllMocks(); state.rules = [structuredClone(rule)]; state.profiles = [];
   approve.mockResolvedValue({ error: { type: 'user-cancel', message: 'Declined' } });
 });
-it('authorizes all mutations before writing any state', async () => {
-  for (const [method, data] of [['requestCors', {}], ['disableCors', undefined], ['requestRule', { rule }], ['createRuleDraft', { rule }], ['enableRule', { id: 'owned' }], ['disableRule', { id: 'owned' }], ['deleteRule', { id: 'owned' }]] as const)
+it('waits for approval before enabling CORS or managing general rules', async () => {
+  for (const [method, data] of [['requestCors', {}], ['requestRule', { rule }], ['createRuleDraft', { rule }], ['enableRule', { id: 'owned' }], ['disableRule', { id: 'owned' }], ['deleteRule', { id: 'owned' }]] as const)
     expect(await sdk(method, data)).toMatchObject({ error: { type: 'user-cancel' } });
-  expect(approve).toHaveBeenCalledTimes(7);
+  expect(approve).toHaveBeenCalledTimes(6);
   for (const mutate of [addProxyRule, updateProxyRule, removeProxyRule, performProxyStateOperation]) expect(mutate).not.toHaveBeenCalled();
+});
+it('permits a one-time CORS request on a manual site rule and keeps general management owner-only', async () => {
+  const cors = { ...rule, source: 'legacy-cors', id: 'cors', sdkOrigin: undefined,
+    actions: [{ type: 'cors', allowCredentials: false }] };
+  state.rules = [cors];
+  await sdk('requestCors');
+  expect(approve).toHaveBeenLastCalledWith(expect.objectContaining({ forceConfirmation: true }), expect.any(Function));
+  expect(await sdk('deleteRule', { id: cors.id })).toMatchObject({ error: { type: 'invalid-request' } });
+  approve.mockClear();
+  vi.mocked(performProxyStateOperation).mockResolvedValueOnce({ ...state, rules: [] } as any);
+  expect(await sdk('disableCors')).toMatchObject({ cors: { enabled: false } });
+  expect(performProxyStateOperation).toHaveBeenCalledWith(expect.objectContaining({
+    kind: 'siteCors', origin, enabled: false, expectedRule: cors,
+  }));
+  expect(approve).not.toHaveBeenCalled();
 });
 it('rejects manual and cross-origin rule IDs before approval', async () => {
   state.rules.push({ ...rule, id: 'manual', sdkOrigin: undefined });
@@ -78,9 +96,9 @@ it('does not resume unrelated paused execution when creating a draft or disablin
 
 it('forwards the approval contract without assuming old clients can wait', async () => {
   await onRuntimeMessage({ type: 'sdkRequest', payload: { method: 'requestCors', userActivated: true } }, sender);
-  expect(approve.mock.calls.at(-1)?.[0].supportsApproval).toBe(false);
+  expect(approve.mock.calls.at(-1)?.[0].expiresAt).toBeLessThanOrEqual(Date.now() + 50_000);
   await sdk('requestCors');
-  expect(approve.mock.calls.at(-1)?.[0].supportsApproval).toBe(true);
+  expect(approve.mock.calls.at(-1)?.[0].expiresAt).toBeUndefined();
 });
 it('labels replacement of an existing rule as an update', async () => {
   await sdk('requestRule', { id: 'owned', rule });

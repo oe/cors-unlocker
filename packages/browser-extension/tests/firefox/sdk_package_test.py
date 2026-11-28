@@ -1,6 +1,7 @@
 """Exact SDK archives + production bridge over isolated HTTPS origins; no API mocks."""
 import json
 import mimetypes
+import os
 from pathlib import Path
 import ssl
 import subprocess
@@ -18,6 +19,8 @@ SITE = REPO / 'packages/website/dist'
 APP = 'https://app.wireflip.test'
 OTHER = 'https://other.wireflip.test'
 BRIDGE = 'https://cors.forth.ink'
+# The signed 2.1.0 release still asks for confirmation on disable.
+PUBLIC_210 = os.environ.get('FIREFOX_TEST_XPI_SHA256') == 'd22d8c00c227ae884ed7f174042bb560feaf91aa061fdcc0b087648b0928416e'
 
 
 class HttpsFixture(BaseHTTPRequestHandler):
@@ -143,6 +146,11 @@ class SdkPackageTests(native.FirefoxTests):
           b.textContent='Request SDK change';b.onclick=()=>{(0,eval)(arguments[0]).then(data=>window.sdkResult={data:data??null},error=>window.sdkResult={error:{type:error.type,message:error.message}});};document.body.prepend(b);""", expression)
         element = self.command('POST', '/element', {'using': 'css selector', 'value': '#sdk-consent'})
         self.command('POST', '/element/' + element['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
+        if accept is None:
+            result = self.wait(lambda: self.js('return window.sdkResult;'))
+            self.assertEqual(set(self.command('GET', '/window/handles')), before)
+            self.js('document.querySelector("#sdk-consent").remove();')
+            return result
         approval = self.wait(lambda: set(self.command('GET', '/window/handles')) - before)
         self.switch(next(iter(approval)))
         self.wait(lambda: self.js('return [...document.querySelectorAll("main button")].at(-1)?.disabled === false;'))
@@ -185,7 +193,7 @@ class SdkPackageTests(native.FirefoxTests):
         self.load(label, 'index.es.js')
         self.assertFalse(self.call('sdk.default.isEnabled()')['enabled'])
         self.switch(self.target)
-        self.assertIsNone(self.consent('sdk.default.disable()', True)['data'])
+        self.assertIsNone(self.consent('sdk.default.disable()', True if PUBLIC_210 else None)['data'])
         self.assertFalse(self.call('sdk.default.isEnabled()')['enabled'])
         self.open_workspace('sdk.default.openExtOptions()')
         frame = self.js('return document.querySelector("iframe.cors-unlocker-frame").src;')
@@ -209,10 +217,10 @@ class SdkPackageTests(native.FirefoxTests):
         before = set(self.command('GET', '/window/handles'))
         # These are the exact published client methods, including the original 5s timers.
         expressions = [
-            'session.disableCors()',
             'session.createRuleDraft({name:"Old client",urlPattern:"*",actions:[{type:"block"}]},{openWorkspace:false})',
-            'session.requestCors({credentials:false})',
         ]
+        if PUBLIC_210:
+            expressions.extend(['session.requestCors({credentials:false})', 'session.disableCors()'])
         for expression in expressions:
             result = self.call('(' + expression + ').then(()=>({unexpectedSuccess:true}),e=>({type:e.type,message:e.message}))')
             self.assertEqual(result.get('type'), 'invalid-request', result)
@@ -224,6 +232,12 @@ class SdkPackageTests(native.FirefoxTests):
         rules = self.message('getProxyState')['rules']
         self.assertFalse(any(rule['name'] == 'Old client' for rule in rules))
 
+        if not PUBLIC_210:
+            self.switch(self.target)
+            self.assertEqual(self.consent('session.requestCors()', False)['error']['type'], 'user-cancel')
+            self.assertTrue(self.consent('session.requestCors({credentials:false})', True, delay=6)['data']['cors']['enabled'])
+            self.assertFalse(self.consent('session.disableCors()', None)['data']['cors']['enabled'])
+
     def test_new_archive(self):
         self.load('new', 'index.mjs')
         status = self.call('(async()=>{window.session=await sdk.intercept.connect();return {origin:session.origin,capabilities:session.capabilities,status:await session.getStatus()};})()')
@@ -233,8 +247,8 @@ class SdkPackageTests(native.FirefoxTests):
         self.assertEqual(status['status']['advancedMode'], 'disabled')
         self.assertEqual(self.consent('session.requestCors({reason:"Archive acceptance"})', False)['error']['type'], 'user-cancel')
         self.assertFalse(self.call('session.getStatus()')['cors']['enabled'])
-        self.assertTrue(self.consent('session.requestCors({credentials:false})', True)['data']['cors']['enabled'])
-        self.assertFalse(self.consent('session.disableCors()', True, delay=6 if self.native_consent else 0)['data']['cors']['enabled'])
+        self.assertTrue(self.consent('session.requestCors({credentials:false})', True, delay=6 if self.native_consent else 0)['data']['cors']['enabled'])
+        self.assertFalse(self.consent('session.disableCors()', True if PUBLIC_210 else None)['data']['cors']['enabled'])
         draft = self.consent('session.createRuleDraft({name:"Exact archive",urlPattern:"https://api.example.com/*",actions:[{type:"delay",milliseconds:800}]},{openWorkspace:false})', True)['data']
         self.assertFalse(draft['enabled'])
         state = self.message('getProxyState')

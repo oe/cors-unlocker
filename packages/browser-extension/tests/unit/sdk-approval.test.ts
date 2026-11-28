@@ -2,8 +2,8 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 const browser = vi.hoisted(() => ({
   storage: { local: { get: vi.fn(), set: vi.fn() } },
   runtime: { getURL: (path: string) => `chrome-extension://test/${path}` },
-  tabs: { get: vi.fn(), onRemoved: { addListener: vi.fn() } },
-  windows: { create: vi.fn(), remove: vi.fn().mockResolvedValue(undefined), onRemoved: { addListener: vi.fn() } },
+  tabs: { get: vi.fn(), onUpdated: { addListener: vi.fn() }, onRemoved: { addListener: vi.fn() } },
+  windows: { get: vi.fn(), create: vi.fn(), remove: vi.fn().mockResolvedValue(undefined), onRemoved: { addListener: vi.fn() } },
 }));
 vi.mock('webextension-polyfill', () => ({ default: browser }));
 import { approveSdkOperation, sdkApprovalInfo, resolveSdkApproval } from '../../src/background/sdk-approval';
@@ -38,6 +38,18 @@ describe('SDK authorization', () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect((await getSiteAccess(origin)).lastOperation?.label).toBe('Rule disabled');
     expect((await getSiteAccess(origin)).trusted).toBe(false);
+  });
+  it.each([
+    [{ left: -1600, top: 40, width: 1200, height: 800 }, { left: -1260, top: 110, width: 520, height: 660 }],
+    [{ left: 70, top: 100, width: 460, height: 580 }, { left: 70, top: 100, width: 460, height: 580 }],
+  ])('centers approval within the requesting window', async (parent, expected) => {
+    browser.windows.get.mockResolvedValue(parent);
+    const result = approveSdkOperation({ ...options, parentWindowId: 42 }, vi.fn());
+    const id = await approvalId();
+    expect(browser.windows.get).toHaveBeenCalledWith(42);
+    expect(browser.windows.create).toHaveBeenCalledWith(expect.objectContaining(expected));
+    await resolveSdkApproval(id, false);
+    await result;
   });
   it('declining leaves rules unchanged', async () => {
     const execute = vi.fn();
@@ -135,4 +147,17 @@ it('keeps new SDK approval valid after the published SDK timeout', async () => {
   await resolveSdkApproval(id, true);
   expect(await result).toEqual({ enabled: false });
   expect(execute).toHaveBeenCalledTimes(1);
+});
+
+it('expires an old CORS approval even if the browser delayed its timer', async () => {
+  vi.useFakeTimers();
+  const execute = vi.fn();
+  const deadline = Date.now() + 50_000;
+  const result = approveSdkOperation({ ...options, expiresAt: deadline }, execute);
+  await vi.advanceTimersByTimeAsync(0);
+  const id = new URL(browser.windows.create.mock.calls.at(-1)![0].url).searchParams.get('id')!;
+  vi.setSystemTime(deadline + 1);
+  await resolveSdkApproval(id, true);
+  expect(await result).toMatchObject({ error: { type: 'user-cancel' } });
+  expect(execute).not.toHaveBeenCalled();
 });

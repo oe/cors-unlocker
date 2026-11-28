@@ -34,11 +34,11 @@ enableCorsButton.addEventListener('click', async () => {
 });
 ```
 
-Website mutations require approval in a Wireflip-owned window by default, including CORS enable/disable and draft creation. Start these requests from a real click or keyboard action. The real top-level page origin determines their scope.
+Website mutations require approval in a Wireflip-owned window by default, including enabling CORS and creating drafts. A site can disable its site-specific CORS setting from a click or keyboard action without a second confirmation. Start these requests from a real click or keyboard action. The real top-level page origin determines their scope.
 
 Only the user can turn on **Trust this site to control rules** in the extension popup. Trust is stored for that exact origin (scheme, hostname and port), persists until revoked, and allows the site to manage its SDK-owned rules without repeated prompts. Credentialed CORS and explicit Authorization/Cookie request headers still require separate approval. Revoking trust restores prompts without changing existing rules.
 
-A matching URL does not grant ownership. Rules created manually or by older extension versions remain managed inside Wireflip; sites cannot take them over. The retained legacy hosted bridge always requires explicit confirmation and never inherits site trust.
+A matching URL does not grant ownership. Rules created manually or by older extension versions remain managed inside Wireflip; sites cannot take them over. The retained legacy hosted bridge always asks before enabling CORS.
 
 `session.capabilities.interception` reports whether the browser supports synthetic responses or body replacement, synthetic preflights or header-only repair, reasoned network failures or cancellation, and distinct or combined Fetch/XHR resource types. Applications should use these values instead of inferring behavior from the user agent.
 
@@ -127,8 +127,8 @@ For interactive rule examples, visit [Playground](/playground/). For direct brow
 
 Wireflip 2.1 asks for approval in an extension window unless the user has manually trusted this exact site in **Popup → Website control**. Trust does not authorize sensitive credential access or transfer ownership of existing rules. Revoking trust restores prompts; saved rules remain in their current state.
 
-Website developers should update to `wireflip@2.1.0`. Published `wireflip@0.2.0` stops waiting after 5 seconds for some operations, so Wireflip 2.1 rejects requests that need approval immediately with an `invalid-request` upgrade message. It does not leave a pending window that could change rules after the website reports failure. Read-only methods still work; manually trusted sites can continue ordinary operations. Sensitive requests still need the updated SDK. Show the returned message in your website instead of reporting success.
+With the updated extension, sites using `wireflip@0.2.0` can keep calling `requestCors()` from a user click. Its confirmation expires after 50 seconds, within the SDK’s 60-second timeout. Draft creation that requires confirmation still needs SDK 2.1.0 because the old client waits only five seconds.
 
-If an existing CORS rule has no website ownership, open **Wireflip → Rules** to manage it. To let the website create a new owned rule, delete the old CORS rule there, return to the website, and retry. This deliberately does not grant websites control of manual or older unowned rules.
+Users can approve enabling their site's existing CORS setting in place, including settings saved manually or with an older extension. A click can turn it off directly. The rule keeps its identity, group and ownership. General rule editing and deletion still require website ownership.
 
 Coordinated release: the Chrome extension, Firefox extension and npm SDK share version 2.1.0 and one release announcement. Submit both store updates and coordinate npm publication in the same release window; store review and propagation can finish at different times. Announce general availability once all three channels are available. Basic SDK CORS/draft APIs remain compatible with extension 2.0; capability-check newer APIs during rollout. Firefox 2.1.0 is available; Chrome 2.1.0 is awaiting review. Check the migration guide for current channel availability.

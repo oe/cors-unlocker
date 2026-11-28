@@ -67,7 +67,7 @@ window.addEventListener('message', async (event) => {
     if (mutation) activationDeadline = 0;
     const response = await browser.runtime.sendMessage({
       type: 'sdkRequest',
-      payload: { method: request.method, data: request.payload, userActivated, supportsApproval: request.approvalProtocol === 1 },
+      payload: { method: request.method, data: request.payload, userActivated, receivedAt: Date.now(), supportsApproval: request.approvalProtocol === 1 },
     });
     sendResponse(request, response);
   } catch (cause) {

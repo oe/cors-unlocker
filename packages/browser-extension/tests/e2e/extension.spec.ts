@@ -287,24 +287,47 @@ test('opens upgrade explanation only for a real v1 update and preserves acknowle
   } finally { await updating.close(); rmSync(profile, { recursive: true, force: true }); rmSync(fixture, { recursive: true, force: true }); }
 });
 
-test('keeps native toolbar colors, badges and tooltips in sync with each tab', async () => {
+test('toolbar palettes preserve every alpha value in the installed icon', async () => {
+  const mismatches = await control.evaluate(async () => {
+    async function pixels(path: string) {
+      const image = new Image();
+      image.src = chrome.runtime.getURL(path);
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      return ctx.getImageData(0, 0, image.width, image.height).data;
+    }
+    const mismatches: string[] = [];
+    for (const [size, originalPath] of Object.entries(chrome.runtime.getManifest().icons!)) {
+      const original = await pixels(originalPath);
+      for (const state of ['idle', 'connecting', 'connected', 'error']) {
+        const path = `icon/${state}/${size}.png`;
+        const tinted = await pixels(path);
+        if (tinted.length !== original.length || tinted.some((v, i) => i % 4 === 3 && v !== original[i])) {
+          mismatches.push(path);
+        }
+        if (state === 'idle' && tinted.some((v, i) => i % 4 === 0 && (v !== tinted[i + 1] || v !== tinted[i + 2]))) {
+          mismatches.push(path + ' is not grayscale');
+        }
+      }
+    }
+    return mismatches;
+  });
+  expect(mismatches).toEqual([]);
+});
+
+test('updates the toolbar icon palette, native badge and tooltip for each tab', async () => {
   const worker = await currentWorker();
   const ids: string[] = [];
   await worker.evaluate(() => {
     const native = chrome.action.setIcon.bind(chrome.action);
     (self as any).__restoreToolbarIcon = () => { chrome.action.setIcon = native; };
-    (self as any).__toolbarPixels = {};
-    (self as any).__toolbarMarkPixels = {};
+    (self as any).__toolbarIcons = {};
     chrome.action.setIcon = ((...args: any[]) => {
       const details = args[0];
-      const bitmap = details.imageData?.[32];
-      if (bitmap && details.tabId !== undefined) {
-        const index = (16 * 32 + 2) * 4;
-        (self as any).__toolbarPixels[details.tabId] = Array.from(bitmap.data.slice(index, index + 4));
-        (self as any).__toolbarMarkPixels[details.tabId] = [[10, 10], [23, 23], [18, 13]].map(([x, y]) => {
-          const offset = (y * 32 + x) * 4;
-          return Array.from(bitmap.data.slice(offset, offset + 4));
-        });
+      if (details.tabId !== undefined) {
+        (self as any).__toolbarIcons[details.tabId] = { path: details.path, usesImageData: !!details.imageData };
       }
       return (native as any)(...args);
     }) as typeof chrome.action.setIcon;
@@ -315,24 +338,26 @@ test('keeps native toolbar colors, badges and tooltips in sync with each tab', a
   const badge = () => control.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId);
   const color = () => control.evaluate((id) => chrome.action.getBadgeBackgroundColor({ tabId: id }), tabId);
   const title = () => control.evaluate((id) => chrome.action.getTitle({ tabId: id }), tabId);
-  const expectState = async (text: string, rgb: number[], heading: string) => {
+  const expectState = async (palette: string, text: string, rgb: number[], heading: string) => {
     await expect.poll(badge).toBe(text);
     await expect.poll(color).toEqual([...rgb, 255]);
     await expect.poll(title).toContain(heading);
-    await expect.poll(() => worker.evaluate((id) => (self as any).__toolbarPixels[id], tabId)).toEqual([...rgb, 255]);
-    // Both lobes are visible, with the curved route exposing the status background.
-    await expect.poll(() => worker.evaluate((id) => (self as any).__toolbarMarkPixels[id], tabId))
-      .toEqual([[255, 255, 255, 255], [255, 255, 255, 255], [...rgb, 255]]);
+    const expected = await control.evaluate((palette) => {
+      const icons = chrome.runtime.getManifest().icons!;
+      return palette === 'rules' ? icons : Object.fromEntries(Object.keys(icons).map(size => [size, `icon/${palette}/${size}.png`]));
+    }, palette);
+    await expect.poll(() => worker.evaluate((id) => (self as any).__toolbarIcons[id], tabId))
+      .toEqual({ path: expected, usesImageData: false });
   };
   try {
-    await expectState('', [100, 116, 139], 'Not recording requests');
+    await expectState('idle', '', [100, 116, 139], 'Not recording requests');
     const saved = await control.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveProxyRule', payload: { rule: {
       name: 'Toolbar persistent header', enabled: true,
       match: { initiatorOrigins: ['http://toolbar.localhost:3000'], urlPattern: '*' },
       actions: [{ type: 'setRequestHeaders', headers: { 'X-Toolbar': 'yes' } }],
     } } }));
     ids.push(saved.rule.id);
-    await expectState('1', [37, 99, 235], '1 persistent rules enabled');
+    await expectState('rules', '1', [37, 99, 235], '1 persistent rules enabled');
     // Hold a real attach briefly so the connecting indicator can be observed.
     await worker.evaluate(() => {
       const native = chrome.debugger.attach.bind(chrome.debugger);
@@ -343,9 +368,9 @@ test('keeps native toolbar colors, badges and tooltips in sync with each tab', a
       }) as typeof chrome.debugger.attach;
     });
     const starting = control.evaluate((id) => chrome.runtime.sendMessage({ type: 'enableAdvancedProxy', payload: { tabId: id } }), tabId);
-    await expectState('…', [180, 83, 9], 'Connecting…');
+    await expectState('connecting', '…', [180, 83, 9], 'Connecting…');
     expect((await starting).phase).toBe('connected');
-    await expectState('ON', [21, 128, 61], 'Recording requests');
+    await expectState('connected', 'ON', [21, 128, 61], 'Recording requests');
     const update = (delayMs: number, enabled = true) => control.evaluate(({ tabId, delayMs, enabled }) => chrome.runtime.sendMessage({
       type: 'updateQuickControls', payload: { tabId, quickControls: {
         cors: enabled, credentials: enabled, disableCache: enabled, delayMs, failure: enabled,
@@ -362,26 +387,26 @@ test('keeps native toolbar colors, badges and tooltips in sync with each tab', a
     // Explicitly started sessions keep recording when the last quick control is cleared.
     await update(0, false);
     await expect.poll(title).toBe('Wireflip\nRecording requests\n1 persistent rules enabled\nClick for rules and temporary changes');
-    await expectState('ON', [21, 128, 61], 'Recording requests');
+    await expectState('connected', 'ON', [21, 128, 61], 'Recording requests');
     await control.evaluate((id) => chrome.runtime.sendMessage({ type: 'disableAdvancedProxy', payload: { tabId: id } }), tabId);
-    await expectState('1', [37, 99, 235], 'Saved rules active');
+    await expectState('rules', '1', [37, 99, 235], 'Saved rules active');
     // A second attach fails through the native API, exercising the red error state.
     await control.evaluate((id) => chrome.debugger.attach({ tabId: id }, '1.3'), tabId);
     const failed = await control.evaluate((id) => chrome.runtime.sendMessage({ type: 'enableAdvancedProxy', payload: { tabId: id } }), tabId);
     expect(failed.phase).toBe('error');
-    await expectState('!', [220, 38, 38], 'Rule execution needs attention');
+    await expectState('error', '!', [220, 38, 38], 'Rule execution needs attention');
     await control.evaluate(id => chrome.debugger.detach({ tabId: id }), tabId);
     await target.goto('http://other-toolbar.localhost:3000/');
-    await expectState('', [100, 116, 139], '0 persistent rules enabled');
+    await expectState('idle', '', [100, 116, 139], '0 persistent rules enabled');
     const mock = await control.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveProxyRule', payload: { rule: {
       name: 'Toolbar parked mock', enabled: true,
       match: { initiatorOrigins: ['http://other-toolbar.localhost:3000'], urlPattern: '*' },
       actions: [{ type: 'mockResponse', status: 200, headers: {}, body: '{}' }],
     } } }));
     ids.push(mock.rule.id);
-    await expectState('1', [37, 99, 235], 'Saved rules active');
+    await expectState('rules', '1', [37, 99, 235], 'Saved rules active');
     await target.goto('http://toolbar.localhost:3000/');
-    await expectState('1', [37, 99, 235], 'Saved rules active');
+    await expectState('rules', '1', [37, 99, 235], 'Saved rules active');
     await control.evaluate(() => chrome.storage.local.set({ uiLanguage: 'zh-CN' }));
     await expect.poll(title).toContain('保存的规则正在生效');
     await expect.poll(title).toContain('1 条持久规则已启用');
@@ -1054,7 +1079,9 @@ test('exposes an origin-scoped SDK bridge with consent and disabled drafts', asy
     enabled: false,
     match: { initiatorOrigins: ['http://sdk-bridge.localhost:3000'] },
   });
-  const disabled = await withSdkApproval(target, () => sdkRequest('disableCors'));
+  await target.bringToFront();
+  await target.mouse.click(20, 20);
+  const disabled = await sdkRequest('disableCors');
   expect(disabled.data.cors.enabled).toBe(false);
   await target.close();
 });
@@ -2030,7 +2057,7 @@ test('runs exact new and legacy SDK archives through production HTTPS bridges', 
       expect(await call(target, 'sdk.default.isEnabled()')).toEqual({ enabled: true, credentials: true });
       await load(other, label, 'index.es.js');
       expect((await call(other, 'sdk.default.isEnabled()')).enabled).toBe(false);
-      await withSdkApproval(target, () => call(target, 'sdk.default.disable()'));
+      await call(target, 'sdk.default.disable()');
       expect((await call(target, 'sdk.default.isEnabled()')).enabled).toBe(false);
       await openWorkspace('sdk.default.openExtOptions()');
       const frame = target.frames().find(frame => frame.url().startsWith('https://cors.forth.ink/message/index.html?'));
@@ -2039,29 +2066,37 @@ test('runs exact new and legacy SDK archives through production HTTPS bridges', 
     }
     expect(bridgeRequests).toContain('/message/index.html');
     await target.goto(app + '/');
-    await control.evaluate(async () => { const state = await chrome.runtime.sendMessage({ type: 'getProxyState' }); for (const rule of state.rules.filter((rule: any) => rule.source === 'legacy-cors')) await chrome.runtime.sendMessage({ type: 'deleteProxyRule', payload: { id: rule.id } }); });
+    const savedCors = (await send('getProxyState')).rules.find((r: any) => r.source === 'legacy-cors' && r.match.initiatorOrigins[0] === app);
+    expect(savedCors).toMatchObject({ enabled: false });
+    expect(savedCors.sdkOrigin).toBeUndefined();
     await load(target, 'published-0.2.0', 'index.mjs');
     await call(target, '(async()=>{window.session=await sdk.intercept.connect();})()');
     const pagesBeforeOldRequests = context.pages().length;
-    for (const expression of [
-      'session.disableCors()',
-      'session.createRuleDraft({name:"Old client",urlPattern:"*",actions:[{type:"block"}]},{openWorkspace:false})',
-      'session.requestCors({credentials:false})',
-    ]) {
-      const result = await call(target, '(' + expression + ').then(()=>({unexpectedSuccess:true}),e=>({type:e.type,message:e.message}))');
-      expect(result).toMatchObject({ type: 'invalid-request', message: expect.stringContaining('SDK 2.1.0') });
-    }
+    const draftError = await call(target, 'session.createRuleDraft({name:"Old client",urlPattern:"*",actions:[{type:"block"}]},{openWorkspace:false}).catch(e=>({type:e.type,message:e.message}))');
+    expect(draftError).toMatchObject({ type: 'invalid-request', message: expect.stringContaining('SDK 2.1.0') });
     // Wait beyond the exact published client's 5s timeout: no pending operation survives.
     await new Promise(resolve => setTimeout(resolve, 6_000));
     expect(context.pages()).toHaveLength(pagesBeforeOldRequests);
     expect((await call(target, 'session.getStatus()')).cors.enabled).toBe(false);
     expect((await send('getProxyState')).rules.some((rule: any) => rule.name === 'Old client')).toBe(false);
+    expect(await withSdkApproval(target, () => call(target, 'session.requestCors().catch(e=>e.type)'), false)).toBe('user-cancel');
+    expect((await call(target, 'session.getStatus()')).cors.enabled).toBe(false);
+    expect((await withSdkApproval(target, () => call(target, 'session.requestCors({credentials:false})'), true, 6_000)).cors.enabled).toBe(true);
+    const saved = (await send('getProxyState')).rules.filter((r: any) => r.source === 'legacy-cors' && r.match.initiatorOrigins[0] === app);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ id: savedCors.id, createdAt: savedCors.createdAt, enabled: true });
+    expect(saved[0].sdkOrigin).toBeUndefined();
+    await target.bringToFront();
+    await target.mouse.click(20, 20);
+    expect((await call(target, 'session.disableCors()')).cors.enabled).toBe(false);
     await load(target, 'new', 'index.mjs');
     const connected = await call(target, '(async()=>{window.session=await sdk.intercept.connect();return {origin:session.origin,capabilities:session.capabilities,status:await session.getStatus()};})()');
     expect(connected).toMatchObject({ origin: app, capabilities: { browser: 'chrome', interception: { responseMock: 'synthetic' } }, status: { advancedMode: 'disabled' } });
     expect(await withSdkApproval(target, () => call(target, 'session.requestCors().catch(e=>({error:e.type}))'), false)).toEqual({ error: 'user-cancel' });
-    expect((await withSdkApproval(target, () => call(target, 'session.requestCors({credentials:false})'))).cors.enabled).toBe(true);
-    expect((await withSdkApproval(target, () => call(target, 'session.disableCors()'), true, 6_000)).cors.enabled).toBe(false);
+    expect((await withSdkApproval(target, () => call(target, 'session.requestCors({credentials:false})'), true, 6_000)).cors.enabled).toBe(true);
+    await target.bringToFront();
+    await target.mouse.click(20, 20);
+    expect((await call(target, 'session.disableCors()')).cors.enabled).toBe(false);
     const draft = await withSdkApproval(target, () => call(target, 'session.createRuleDraft({name:"Exact archive",urlPattern:"https://api.example.com/*",actions:[{type:"delay",milliseconds:800}]},{openWorkspace:false})'));
     expect(draft.enabled).toBe(false);
     const stored = (await send('getProxyState')).rules.find((rule: any) => rule.id === draft.id);

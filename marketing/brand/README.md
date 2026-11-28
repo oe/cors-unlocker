@@ -2,10 +2,10 @@
 
 The approved mark has two rounded, opposing forms separated by a curved route.
 Its palette is soft periwinkle **#6b80cc** and slate blue **#435d91**.
-Use the two-color mark for product branding and store icons. The toolbar uses
-the same silhouette in white on its existing status-color background, so idle,
-rules, connecting, active sessions and errors remain clear on light and dark
-browser themes. Badges and localized tooltips continue to describe the state.
+Use the two-color mark for product branding and store icons. The toolbar keeps both shapes on a transparent
+background. Idle and paused tabs use grayscale, saved rules use the brand blues,
+connecting uses amber, recording or temporary changes use green, and errors use
+red. Native badges and localized tooltips describe the state.
 
 ![Approved mark](icons/256.png)
 
@@ -23,7 +23,7 @@ The approved concept and extraction were produced with Codex ImageGen on
 raster specks and preserving its two contours. The flat production colors use
 the approved palette. The paths and view box in
 [`brand-geometry.ts`](../../packages/browser-extension/src/common/brand-geometry.ts)
-are the source of truth shared with the native toolbar renderer.
+are the source of truth for both the product and toolbar icon exports.
 
 ## Regenerate
 
@@ -37,7 +37,9 @@ This uses the existing Playwright dependency and `CHROMIUM_PATH`, system
 Chromium, or Playwright's installed Chromium. It generates the SVG and PNG
 exports, extension icons, website mark and self-contained social image, then
 updates the manifest. It adds no production dependency or extension permission.
-The source images are provenance, not runtime assets.
+Regenerate the toolbar palettes from the exported extension PNGs with
+`uv run --with pillow python marketing/brand/export-toolbar.py`. Each palette
+copies the original alpha channel, including every antialiased edge pixel.
 
 To refresh the store gallery after exporting and rebuilding the extension,
 follow the [Chrome Web Store workflow](../chrome-web-store/README.md).

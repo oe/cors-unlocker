@@ -259,3 +259,23 @@ it('rechecks SDK ownership inside queued writes and revokes it when a user widen
   await expect(performProxyStateOperation({ kind: 'remove', id: rule.id, sdkOrigin: 'https://app.example' })).rejects.toThrow('cannot change');
   expect((await ensureProxyAppState()).rules).toHaveLength(1);
 });
+
+it('toggles a legacy CORS rule in place and rechecks the approved snapshot and deadline at commit', async () => {
+  const origin = 'https://app.example';
+  const original = migrateLegacyState([{ id: 12, origin, domain: 'app.example', disabled: true,
+    extraHeaders: 'X-Example', createdAt: 1, updatedAt: 2 }], {}, 3);
+  const rule = original.rules[0];
+  rule.name = 'My staging configuration';
+  stored[APP_STATE_KEY] = original;
+  const op = { kind: 'siteCors' as const, origin, expectedRule: rule, enabled: true, credentials: true, ownNewRule: true };
+  await expect(performProxyStateOperation({ ...op, expiresAt: Date.now() - 1 })).rejects.toThrow('expired');
+  const next = await performProxyStateOperation(op);
+  expect(next.rules).toHaveLength(1);
+  expect(next.rules[0]).toEqual({ ...rule, enabled: true, updatedAt: expect.any(Number),
+    actions: [{ ...rule.actions[0], allowOrigin: 'initiator', allowCredentials: true }] });
+  expect(next.profiles).toEqual(original.profiles);
+  await expect(performProxyStateOperation(op)).rejects.toThrow('changed');
+  await expect(performProxyStateOperation({ ...op, expectedRule: null })).rejects.toThrow('changed');
+  const disabled = await performProxyStateOperation({ ...op, enabled: false, expectedRule: next.rules[0] });
+  expect(disabled.rules[0]).toEqual({ ...next.rules[0], enabled: false, updatedAt: expect.any(Number) });
+});

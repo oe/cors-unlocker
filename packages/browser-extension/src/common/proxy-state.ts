@@ -386,6 +386,25 @@ export function getCorsCompatibilityRules(state: IProxyAppState, applyGroups = t
   });
 }
 
+/** The per-site CORS switch corresponds to one compatibility rule, independent of its author. */
+export function siteCorsRule(state: IProxyAppState, origin: string): IProxyRule | null {
+  if (!isHttpOrigin(origin)) throw new Error('Invalid SDK CORS scope.');
+  const matches = state.rules.filter(rule => rule.source === 'legacy-cors' && rule.match.initiatorOrigins.includes(origin));
+  if (matches.length > 1) throw new Error('Multiple CORS rules match this site. Review them in Wireflip.');
+  const rule = matches[0];
+  if (!rule) return null;
+  if (rule.match.initiatorOrigins.length !== 1 || rule.actions.length !== 1 || rule.actions[0].type !== 'cors')
+    throw new Error('This rule must be managed in Wireflip.');
+  return rule;
+}
+
+function nextLegacyRuleId(rules: IProxyRule[]) {
+  let id = Math.max(0, ...rules.map(rule => rule.legacyRuleId ?? 0)) + 1;
+  const used = new Set(rules.map(rule => rule.id));
+  while (used.has(`legacy-cors-${id}`)) id++;
+  return id;
+}
+
 export type ProxyStateOperation =
   | { kind: 'get' }
   | { kind: 'importScenario'; scenario: ScenarioPackage; bindings: Record<string, string>; expectedState: IProxyAppState }
@@ -399,6 +418,8 @@ export type ProxyStateOperation =
   | { kind: 'remove'; id: string; sdkOrigin?: string; expectedRule?: IProxyRule }
   | { kind: 'replace'; state: IProxyAppState }
   | { kind: 'import'; state: IProxyAppState; merge: boolean; expectedState?: IProxyAppState }
+  | { kind: 'siteCors'; origin: string; enabled: boolean; credentials: boolean; expectedRule: IProxyRule | null;
+      ownNewRule: boolean; expiresAt?: number }
   | { kind: 'legacyRules'; rules: IRuleItem[] }
   | { kind: 'legacyPatch'; intent: 'add' | 'update' | 'upsert' | 'remove'; rule: Partial<IRuleItem>; sdkOrigin?: string }
   | { kind: 'config'; config: Record<string, unknown> }
@@ -556,6 +577,29 @@ async function applyStateOperation(operation: ProxyStateOperation): Promise<IPro
       next = operation.merge ? mergeProxyState(current, operation.state) : operation.state;
       break;
     }
+    case 'siteCors': {
+      const existing = siteCorsRule(current, operation.origin);
+      if (operation.expiresAt !== undefined && Date.now() >= operation.expiresAt) throw new Error('Approval expired.');
+      if (JSON.stringify(existing) !== JSON.stringify(operation.expectedRule)) throw new Error('The rule changed. Request approval again.');
+      const now = Date.now();
+      if (!existing) {
+        if (!operation.enabled) return current;
+        const rule = legacyRuleToProxyRule({ id: nextLegacyRuleId(current.rules), origin: operation.origin,
+          domain: new URL(operation.origin).hostname, disabled: false, credentials: operation.credentials, createdAt: now, updatedAt: now });
+        if (operation.ownNewRule) rule.sdkOrigin = operation.origin;
+        next = { ...current, rules: [...current.rules, rule] };
+      } else {
+        const action = existing.actions[0];
+        if (action.type !== 'cors') throw new Error('This rule must be managed in Wireflip.');
+        const changeCredentials = operation.enabled && operation.credentials !== action.allowCredentials;
+        if (!changeCredentials && existing.enabled === operation.enabled) return current;
+        const actions: IProxyAction[] = changeCredentials ? [{ ...action, allowCredentials: operation.credentials,
+          allowOrigin: operation.credentials ? 'initiator' : action.allowOrigin }] : existing.actions;
+        const updated = { ...existing, enabled: operation.enabled, actions, updatedAt: now };
+        next = { ...current, rules: current.rules.map(rule => rule.id === existing.id ? updated : rule) };
+      }
+      break;
+    }
     case 'legacyRules': next = withLegacyRules(current, operation.rules); break;
     case 'legacyPatch': {
       const rules = getCorsCompatibilityRules(current, false);
@@ -578,12 +622,9 @@ async function applyStateOperation(operation: ProxyStateOperation): Promise<IPro
       }
       if (!existing && (!patch.origin || !isHttpOrigin(patch.origin))) throw new Error('A valid HTTP(S) page origin is required.');
       const now = Date.now();
-      let nextLegacyId = Math.max(0, ...rules.map((item) => item.id)) + 1;
-      const usedIds = new Set(current.rules.map((item) => item.id));
-      while (usedIds.has(`legacy-cors-${nextLegacyId}`)) nextLegacyId += 1;
       const rule = existing ? { ...existing, ...patch, id: existing.id, updatedAt: now }
         : { credentials: current.settings.dftEnableCredentials, disabled: false, ...patch,
-          id: nextLegacyId, createdAt: patch.createdAt ?? now,
+          id: nextLegacyRuleId(current.rules), createdAt: patch.createdAt ?? now,
           updatedAt: now, domain: new URL(patch.origin!).hostname } as IRuleItem;
       next = withLegacyRules(current, existing ? rules.map((item) => item.id === existing.id ? rule : item) : [...rules, rule]);
       if (operation.sdkOrigin) next = { ...next, rules: next.rules.map(value => value.source === 'legacy-cors' && value.legacyRuleId === rule.id
