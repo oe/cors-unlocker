@@ -1545,7 +1545,7 @@ test('popup controls are temporary, tab-scoped, and independent from saved rules
   await expect(popup.getByText('Temporary changes active', { exact: true })).toBeVisible();
   await popup.getByRole('button', { name: 'Reset temporary changes' }).click();
   await expect(popup.getByRole('switch', { name: 'Popup header preset', exact: true })).toBeChecked();
-  await expect(popup.getByText('Enabled rules run automatically on matching pages.', { exact: true })).toBeVisible();
+  await expect(popup.locator('summary').filter({ hasText: /^Enabled rules \(/ })).toBeVisible();
   expect(await target.evaluate(async () => (await fetch('/health')).headers.get('X-Popup-Preset'))).toBe('enabled');
   await popup.evaluate(() => window.scrollTo(0, 0));
   await expect(popup.getByRole('switch', { name: 'Request delay', exact: true })).not.toBeChecked();
@@ -2182,6 +2182,8 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     await popup.setViewportSize({ width: 360, height: 800 });
     await expect.poll(title).toContain('2 persistent rules enabled');
     await expect(popup.getByText('Saved rules active', { exact: true })).toBeVisible();
+    await expect(popup.locator('summary').filter({ hasText: 'Enabled rules (2)' })).toContainText('Toolbar grouped rule');
+    await expect(popup.getByText('Not recording requests', { exact: true })).toBeVisible();
     const groups = popup.getByRole('region', { name: 'Rule groups', exact: true });
     await expect(groups).toBeVisible();
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
@@ -2189,12 +2191,12 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     await expect.poll(color).toEqual([100, 116, 139, 255]);
     await expect.poll(title).toContain('• Toolbar staging');
     await expect(popup.getByText('Saved rules paused', { exact: true })).toBeVisible();
-    await expect(popup.getByText('Enabled rules run automatically on matching pages.', { exact: true })).toHaveCount(0);
+    await expect(popup.locator('summary').filter({ hasText: /^Enabled rules \(/ })).toHaveCount(0);
     await expect(popup.getByText('Rules waiting for a tab session: 1', { exact: true })).toHaveCount(0);
     await popup.screenshot({ path: 'test-results/toolbar-groups-paused.png', fullPage: true });
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
     await expect.poll(title).toContain('2 persistent rules enabled');
-    await expect(popup.getByText('Enabled rules run automatically on matching pages.', { exact: true })).toBeVisible();
+    await expect(popup.locator('summary').filter({ hasText: /^Enabled rules \(/ })).toBeVisible();
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
     await expect.poll(title).toContain('Saved rules paused');
     // A persisted session error must be visible when the popup is opened, with a working retry.
@@ -2230,6 +2232,8 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     await expect.poll(title).toContain('2 persistent rules enabled');
     await popup.getByRole('button', { name: 'Start recording requests', exact: true }).click();
     await expect.poll(badge).toBe('REC');
+    await expect(popup.getByText('REC', { exact: true })).toBeVisible();
+    await expect(popup.getByText('Saved rules active', { exact: true })).toBeVisible();
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
     await expect.poll(badge).toBe('REC');
     await expect.poll(title).toContain('Paused groups: 1');

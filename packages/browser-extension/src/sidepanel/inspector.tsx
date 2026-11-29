@@ -1,3 +1,6 @@
+import { TabStatus } from '@/components/tab-status';
+import { summarizeTabRules } from '@/common/tab-rule-summary';
+import { isRecordingRequests } from '@/background/toolbar-state';
 import { hasActiveQuickControls, needsProxy } from '@/common/quick-controls';
 import { t, translateError, useLocale } from '@/common/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -67,7 +70,9 @@ export function Inspector() {
   const [tour, setTour] = useState<TourState | null>(null);
   const tourTrigger = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState('requests');
-  const siteRules = rules.filter((rule) => ruleAppliesToOrigin(rule, origin));
+  const siteRules = useMemo(() => rules.filter(rule => ruleAppliesToOrigin(rule, origin)), [rules, origin]);
+  const summary = useMemo(() => summarizeTabRules({ rules, profiles }, origin), [rules, profiles, origin]);
+  const recording = !!status && (!status.origin || status.origin === origin) && isRecordingRequests(status);
   const [search, setSearch] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [targetError, setTargetError] = useState<string | null>(null);
@@ -108,7 +113,7 @@ export function Inspector() {
       setTargetError(`${url.protocol} pages cannot be inspected. Select an HTTP or HTTPS tab.`);
       return;
     }
-    if (target.current !== `${tab.id}:${url.origin}`) { setTour(null); setSelectedId(null); setDraft(null); setEntries([]); setRules([]); setMessage(null); setVerification(null); }
+    if (target.current !== `${tab.id}:${url.origin}`) { setStatus(null); setTour(null); setSelectedId(null); setDraft(null); setEntries([]); setRules([]); setMessage(null); setVerification(null); }
     target.current = `${tab.id}:${url.origin}`;
     setTabId(tab.id);
     setOrigin(url.origin);
@@ -177,7 +182,8 @@ export function Inspector() {
       ? entries.filter((entry) => `${entry.method} ${entry.url} ${entry.status || ''}`.toLowerCase().includes(query))
       : entries;
   }, [entries, search]);
-  const enabledCount = siteRules.filter(rule => isRuleEnabled(rule, profiles)).length;
+  const enabledRules = useMemo(() => siteRules.filter(rule => isRuleEnabled(rule, profiles)), [siteRules, profiles]);
+  const enabledCount = enabledRules.length;
   const selected = filtered.find((entry) => entry.id === selectedId);
   const savedRule = rules.find((rule) => rule.id === verification?.ruleId);
   const tourRule = verification && tour?.ruleId === verification.ruleId ? verification : null;
@@ -215,7 +221,7 @@ export function Inspector() {
   useEffect(() => {
     if (delayApplied) setTour(current => current && !current.verified ? { ...current, verified: true } : current);
   }, [delayApplied]);
-  const step = !tour ? 0 : tour.verified ? (view === 'rules' ? 8 : 7) : !status?.recording ? 1 : tourRule ? 6
+  const step = !tour ? 0 : tour.verified ? (view === 'rules' ? 8 : 7) : !recording ? 1 : tourRule ? 6
     : draft && tour.editing ? 5 : selected && candidates.has(selected.id) ? 4 : candidates.size ? 3 : 2;
   // Pin the suggested request above the complete recording, including background traffic.
   const suggested = step === 3 ? filtered.reduce<IRequestLogEntry | undefined>((best, entry) => {
@@ -307,7 +313,7 @@ export function Inspector() {
   };
 
   const reloadPage = async () => {
-    if (tabId === null || !status?.recording) return;
+    if (tabId === null || !recording) return;
     setBusy(true);
     try {
       if (step === 2 || step === 6) setTour(current => current && { ...current, action: { at: Date.now(), path: '', reload: true } });
@@ -369,28 +375,26 @@ export function Inspector() {
             <p className="truncate text-xs text-muted-foreground">{origin || t("No supported tab")}</p>
           </div>
         </div>
-        <Button data-tour-target={step === 1} size="sm" variant={status?.recording ? 'outline' : 'default'}
+        <Button data-tour-target={step === 1} size="sm" variant={recording ? 'outline' : 'default'}
           disabled={busy || tabId === null || status?.phase === 'connecting'}
-          onClick={() => void toggle(!status?.recording)}
-        >{t(status?.phase === 'connecting' ? 'Connecting…' : status?.recording ? 'Stop recording requests' : 'Start recording requests')}</Button>
+          onClick={() => void toggle(!recording)}
+        >{t(status?.phase === 'connecting' ? 'Connecting…' : recording ? 'Stop recording requests' : 'Start recording requests')}</Button>
       </header>
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0 text-xs text-muted-foreground">
-        <span>{t(status?.recording ? 'Recording requests' : 'Not recording requests')}</span>
-        {siteRules.length > 0 && <span>{t('{count} persistent rules enabled', { count: enabledCount })}</span>}
+      {status && origin && <TabStatus origin={origin} status={status} summary={summary} enabled={enabledRules}>
         <Button ref={tourTrigger} size="xs" variant="ghost" className="ml-auto" disabled={tabId === null} aria-pressed={!!tour} onClick={() => {
           if (tour) { closeTour(); return; }
           setView('requests'); setSearch(''); setSelectedId(null);
           setVerification(null); setTour({});
         }}><CircleHelp />{t('Quick tour')}</Button>
-      </div>
+      </TabStatus>}
       {step !== 5 && coach}
       {step === 1 && <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">{t('About request capture')}</summary>
         <p>{t('Start recording to inspect this tab’s traffic. Saved rules work without recording.')}</p>
         <p>{t(__TARGET__ === 'chrome' ? 'Chrome may show its debugging indicator on matching pages. You can disable this rule in Wireflip at any time.' : 'Firefox CORS: response headers only.')}</p>
       </details>}
-      {status?.recording && status.quickControls && hasActiveQuickControls(status.quickControls) && <p className="text-xs text-muted-foreground">{t('Stopping recording clears temporary changes. Saved rules keep running.')}</p>}
+      {recording && status?.quickControls && hasActiveQuickControls(status.quickControls) && <p className="text-xs text-muted-foreground">{t('Stopping recording clears temporary changes. Saved rules keep running.')}</p>}
 
       {targetError || status?.phase === 'error' ? (
         <Alert>
@@ -416,8 +420,8 @@ export function Inspector() {
           <Button size="sm" variant="ghost" onClick={() => { setVerification(null); if (tourRule) setTour(null); }}>{t('Dismiss')}</Button>
         </div>
       </AlertDescription></Alert> : null}
-      {(status?.recording || entries.length > 0 || search) && <div className="flex flex-wrap items-center gap-1">
-        {status?.recording && tabId !== null && <Button size="icon-sm" variant="ghost" data-tour-target={step === 2 || step === 6} aria-label={t('Reload this page')} title={t('Reload this page')} disabled={busy} onClick={() => void reloadPage()}><RotateCw /></Button>}
+      {(recording || entries.length > 0 || search) && <div className="flex flex-wrap items-center gap-1">
+        {recording && tabId !== null && <Button size="icon-sm" variant="ghost" data-tour-target={step === 2 || step === 6} aria-label={t('Reload this page')} title={t('Reload this page')} disabled={busy} onClick={() => void reloadPage()}><RotateCw /></Button>}
         {(entries.length > 0 || search) && <>
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -453,7 +457,7 @@ export function Inspector() {
             {entries.length > 0 ? (
               <Button size="sm" variant="ghost" onClick={() => setSearch('')}>{t('Clear filter')}</Button>
             ) : (
-              <p className="text-xs leading-4">{t(status?.recording
+              <p className="text-xs leading-4">{t(recording
                 ? 'Go back to the page and try an action, such as searching. Or reload the page. New requests will appear here.'
                 : 'See which requests this page sends when you use it.')}</p>
             )}
@@ -543,7 +547,7 @@ export function Inspector() {
             const pattern = rule.match.urlPattern;
             const displayPattern = origin && pattern.startsWith(origin + '/') ? pattern.slice(origin.length) : pattern;
             const editLabel = t('Edit {name}', { name: rule.name });
-            const note = paused ? t('Group paused') : enabled && needsProxy(rule) && status?.phase !== 'connected' ? t('Preparing enabled rules') : '';
+            const note = paused ? t('Group paused') : enabled && needsProxy(rule) && status?.phase !== 'connected' ? t(status?.phase === 'error' ? 'Rule execution needs attention' : 'Preparing enabled rules') : '';
             return <section key={rule.id} aria-label={rule.name} className="flex items-center gap-2 py-1">
               <button type="button" className="group flex min-w-0 flex-1 items-center gap-1 rounded-sm text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
                 aria-label={editLabel} onClick={() => setDraft(draftFromRule(rule, profiles))}>

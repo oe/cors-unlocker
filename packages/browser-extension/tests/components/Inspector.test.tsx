@@ -101,7 +101,7 @@ describe('request-first inspector', () => {
     connected = false;
     await user.click(screen.getByRole('button', { name: 'Save rule', exact: true }));
     await screen.findByText('Orders empty state', { selector: '[data-slot="alert-title"]' });
-    expect(screen.getByText('Preparing enabled rules')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing enabled rules');
   });
   it('starts an empty session without implicitly enabling CORS and guides the next action', async () => {
     const user = userEvent.setup();
@@ -145,11 +145,11 @@ describe('request-first inspector', () => {
     render(<Inspector />);
     await user.click(await screen.findByRole('button', { name: /GET.*orders/ }));
     expect(screen.getByText('Not recording requests')).toBeInTheDocument();
-    expect(screen.getByText('1 persistent rules enabled')).toBeInTheDocument();
+    expect(screen.getByText('Enabled rules (1)')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Rules (1)' }));
     expect(screen.getByRole('switch', { name: 'Enable Staging header' })).toBeChecked();
     expect(screen.queryByText('Persistent · across tabs')).not.toBeInTheDocument();
-    expect(screen.getByText('Preparing enabled rules')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Staging header' })).toHaveTextContent('Preparing enabled rules');
     await user.click(screen.getByRole('tab', { name: 'Requests (1)' }));
     expect(screen.getByRole('button', { name: 'Mock', exact: true })).toBeInTheDocument();
   });

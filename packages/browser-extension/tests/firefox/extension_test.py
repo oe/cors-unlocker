@@ -320,7 +320,7 @@ class FirefoxTests(unittest.TestCase):
             self.js('document.querySelector(\'[role="switch"][aria-label="Enable group Toolbar staging"]\').click();')
             self.wait(self.toolbar, lambda value: value['badge'] == '' and '2 persistent rules enabled' in value['title'])
             self.switch(popup)
-            self.wait(lambda: self.js('return document.body.textContent.includes("Enabled rules run automatically on matching pages.");'))
+            self.wait(lambda: self.js('return document.body.textContent.includes("Enabled rules (2)");'))
             self.wait(lambda: self.js('return document.body.textContent.includes("Saved rules active");'))
             self.js('Array.from(document.querySelectorAll("button")).find(button=>button.textContent.trim()==="Start recording requests").click();')
             self.wait(self.toolbar, lambda value: value['badge'] == 'REC')

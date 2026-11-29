@@ -1,4 +1,6 @@
 export const runtimeMessages: Record<string, Record<string, string>> = {
+  "No traffic changes": {"en": "No traffic changes", "zh-CN": "未启用流量修改", "ko": "트래픽 변경 없음", "ja": "通信の変更なし", "fr": "Aucune modification du trafic", "es": "Sin cambios de tráfico"},
+  "Enabled rules ({count})": {"en": "Enabled rules ({count})", "zh-CN": "已启用规则（{count}）", "ko": "활성 규칙 ({count})", "ja": "有効なルール（{count}）", "fr": "Règles activées ({count})", "es": "Reglas activadas ({count})"},
   "{enabled} enabled \u00b7 {disabled} disabled": {"en": "{enabled} enabled · {disabled} disabled", "zh-CN": "已启用 {enabled} · 已禁用 {disabled}", "ko": "활성 {enabled} · 비활성 {disabled}", "ja": "有効 {enabled} · 無効 {disabled}", "fr": "Activées : {enabled} · Désactivées : {disabled}", "es": "Activas: {enabled} · Desactivadas: {disabled}"},
   "Edit": {"en": "Edit", "zh-CN": "编辑", "ko": "편집", "ja": "編集", "fr": "Modifier", "es": "Editar"},
   "Click Start recording requests to capture traffic from this tab.": {"en": "Click Start recording requests to capture traffic from this tab.", "zh-CN": "点击「开始记录请求」，记录当前网页接下来发出的请求。", "ko": "요청 기록 시작을 눌러 이 탭의 요청을 기록하세요.", "ja": "「リクエストの記録を開始」を押して、このタブの通信を記録します。", "fr": "Cliquez sur le bouton de démarrage pour enregistrer les requêtes de cet onglet.", "es": "Pulsa el botón de inicio para registrar las solicitudes de esta pestaña."},

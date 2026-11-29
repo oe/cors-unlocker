@@ -9,29 +9,24 @@ import { BrandMark } from '@/components/brand-mark';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { EMPTY_QUICK_CONTROLS, hasActiveQuickControls } from '@/common/quick-controls';
-import { toolbarPresentation, TOOLBAR_COLORS } from '@/background/toolbar-state';
+import { TabStatus } from '@/components/tab-status';
 import { RuleGroupControls } from '@/components/rule-group-controls';
 import { UpgradeNotice } from '@/components/upgrade-notice';
-import { ruleGroup, type IProxyRule } from '@/common/proxy-state';
+import { isRuleEnabled, ruleGroup, type IProxyRule } from '@/common/proxy-state';
 import { useViewModel } from './view-model';
 import '@/common/tailwind.css';
 import './style.scss';
 
 function App() {
-  const { locale } = useLocale();
+  useLocale();
   const vm = useViewModel();
   const [delay, setDelay] = useState(1000);
   const disabled = !vm.isSupported || vm.busy || vm.phase === 'connecting';
-  const persistent = vm.summary.enabledRules ?? 0;
+  const enabled = vm.siteRules.filter(rule => isRuleEnabled(rule, vm.profiles));
   const { recording } = vm;
-  const presentation = toolbarPresentation(vm.origin, vm.status || { tabId: -1, phase: 'disabled' }, persistent, locale, vm.summary);
-  const sessionError = presentation.state === 'error';
+  const sessionError = vm.phase === 'error';
   const error = vm.error || (sessionError ? vm.status?.error || t('Rule execution needs attention') : null);
   const temporary = hasActiveQuickControls(vm.quickControls);
-  const heading = sessionError ? 'Rule execution needs attention'
-    : presentation.state === 'connecting' ? (vm.summary.sessionRules && !recording && !temporary ? 'Preparing enabled rules' : 'Connecting…')
-    : recording ? 'Recording requests' : temporary ? 'Temporary changes active' : presentation.state === 'active' ? 'Saved rules active'
-    : vm.summary.pausedRules ? 'Saved rules paused' : 'Not recording requests';
   const sessionAction = vm.phase === 'connecting' ? 'Cancel connection' : sessionError ? (vm.summary.sessionRules ? 'Retry rules' : 'Retry connection') : recording ? 'Stop recording requests' : 'Start recording requests';
   const scope = (rule: IProxyRule) => ruleGroup(rule.id, vm.profiles)?.enabled === false ? t('Group paused') : !rule.enabled ? t('Disabled') : t('Enabled · matching pages');
 
@@ -60,11 +55,7 @@ function App() {
           <p className="min-w-0 flex-1 truncate text-sm font-medium" title={vm.origin}>{vm.origin || t(vm.ready ? 'Select an HTTP or HTTPS tab.' : 'Loading…')}</p>
           <Button className="ml-auto" size="xs" variant="ghost" disabled={!vm.isSupported || (vm.busy && vm.phase !== 'connecting')} onClick={vm.toggleSession}>{t(sessionAction)}</Button>
         </div>
-        <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: TOOLBAR_COLORS[presentation.state] }} />
-          <span>{t(heading)}</span>
-        </div>
-        {persistent > 0 && <p className="mt-1 text-xs text-muted-foreground">{t('Enabled rules run automatically on matching pages.')}</p>}
+        {vm.isSupported && vm.status && <TabStatus origin={vm.origin} status={vm.status} summary={vm.summary} enabled={enabled} />}
         {vm.summary.pausedGroups.length ? <p className="mt-1 text-xs text-muted-foreground">{t('Paused groups: {count}', { count: vm.summary.pausedGroups.length })} · {t('Individual switches are preserved')}</p> : null}
         {recording && <p className="mt-1 text-xs text-muted-foreground">{t('Repeat an action on the page, then open the request list below.')}</p>}
         <Button className="mt-1 w-full" size="sm" disabled={disabled} aria-label={t('Open Inspector')} onClick={vm.openInspector}><Activity />{t('Inspect and modify requests')}<ArrowUpRight /></Button>
@@ -127,7 +118,7 @@ function App() {
         </div>
         {vm.pinnedRules.length ? <div className="mt-1 divide-y">{vm.pinnedRules.map((rule) => <div className="control-row py-1" key={rule.id}>
           <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{rule.name}</p><p className="control-description">{scope(rule)}</p></div>
-          <Switch aria-label={rule.name} checked={rule.enabled} disabled={disabled || ruleGroup(rule.id, vm.profiles)?.enabled === false} onCheckedChange={(enabled) => vm.toggleRule(rule, enabled)} />
+          <Switch aria-label={rule.name} checked={isRuleEnabled(rule, vm.profiles)} disabled={disabled || ruleGroup(rule.id, vm.profiles)?.enabled === false} onCheckedChange={(enabled) => vm.toggleRule(rule, enabled)} />
           <Button size="icon-xs" variant="ghost" aria-label={t('Unpin {name}', { name: rule.name })} disabled={disabled} onClick={() => vm.pinRule(rule.id, false)}><PinOff /></Button>
         </div>)}</div> : null}
         {vm.pinnableRules.length ? <details className="mt-2 text-xs">
@@ -144,7 +135,7 @@ function App() {
           <summary className="cursor-pointer text-muted-foreground">{t('Existing site CORS rules')}</summary>
           {vm.legacyCorsRules.map((rule) => <div className="control-row mt-2" key={rule.id}>
             <div className="min-w-0"><p className="break-words">{rule.name}</p><p className="control-description">{scope(rule)}</p></div>
-            <Switch aria-label={rule.name} checked={rule.enabled} disabled={disabled || ruleGroup(rule.id, vm.profiles)?.enabled === false} onCheckedChange={(enabled) => vm.toggleRule(rule, enabled)} />
+            <Switch aria-label={rule.name} checked={isRuleEnabled(rule, vm.profiles)} disabled={disabled || ruleGroup(rule.id, vm.profiles)?.enabled === false} onCheckedChange={(enabled) => vm.toggleRule(rule, enabled)} />
           </div>)}
         </details> : null}
       </section>
