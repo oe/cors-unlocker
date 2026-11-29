@@ -29,27 +29,6 @@ function logError(...args: any[]) {
   console.error('[Firefox Bridge]', ...args);
 }
 
-// Track pending messages to avoid memory leaks
-const pendingMessages = new Map<string, {
-  resolve: (value: any) => void;
-  reject: (error: any) => void;
-  timestamp: number;
-}>();
-
-// Clean up old pending messages (timeout after 30 seconds)
-setInterval(() => {
-  const now = Date.now();
-  for (const [id, pending] of pendingMessages.entries()) {
-    if (now - pending.timestamp > 30000) {
-      pending.reject({
-        type: 'timeout',
-        message: 'Message timeout'
-      });
-      pendingMessages.delete(id);
-    }
-  }
-}, 5000);
-
 /**
  * Listen for messages from the web page
  */

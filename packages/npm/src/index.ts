@@ -255,7 +255,7 @@ export const intercept = {
 
   async isAvailable(): Promise<boolean> {
     try {
-      await this.connect({ timeout: 750 });
+      await intercept.connect({ timeout: 750 });
       return true;
     } catch {
       return false;
@@ -264,15 +264,11 @@ export const intercept = {
 
   openStorePage(): void {
     const url = /firefox/i.test(navigator.userAgent)
-      ? 'https://wireflip.forth.ink/docs/#install'
+      ? 'https://addons.mozilla.org/en-US/firefox/addon/cors-unlocker/'
       : `https://chromewebstore.google.com/detail/${EXTENSION_ID}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   },
 };
-
-async function legacySession(): Promise<InterceptSession> {
-  return intercept.connect();
-}
 
 /** @deprecated Use intercept.isAvailable(). */
 export function isExtInstalled(): Promise<boolean> {
@@ -281,7 +277,7 @@ export function isExtInstalled(): Promise<boolean> {
 
 /** @deprecated Use intercept.connect().then(session => session.openWorkspace()). */
 export async function openExtOptions(): Promise<void> {
-  await (await legacySession()).openWorkspace();
+  await (await intercept.connect()).openWorkspace();
 }
 
 /** @deprecated Use intercept.openStorePage(). */
@@ -291,18 +287,19 @@ export function openStorePage(): void {
 
 /** @deprecated Use InterceptSession.getStatus(). */
 export async function isEnabled(): Promise<{ enabled: boolean; credentials: boolean }> {
-  if (!(await intercept.isAvailable())) return { enabled: false, credentials: false };
-  return (await (await legacySession()).getStatus()).cors;
+  const session = await intercept.connect({ timeout: 750 }).catch(() => null);
+  if (!session) return { enabled: false, credentials: false };
+  return (await session.getStatus()).cors;
 }
 
 /** @deprecated Use InterceptSession.requestCors(). */
 export async function enable(options?: IEnableOptions): Promise<{ enabled: boolean; credentials: boolean }> {
-  return (await (await legacySession()).requestCors(options)).cors;
+  return (await (await intercept.connect()).requestCors(options)).cors;
 }
 
 /** @deprecated Use InterceptSession.disableCors(). */
 export async function disable(): Promise<void> {
-  await (await legacySession()).disableCors();
+  await (await intercept.connect()).disableCors();
 }
 
 export interface IMessageData {

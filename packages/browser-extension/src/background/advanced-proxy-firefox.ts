@@ -77,7 +77,6 @@ const pendingSessions = new Map<number, PendingSession>();
 const statuses = new Map<number, IAdvancedProxyStatus>();
 const requestLogs = new Map<number, IRequestLogEntry[]>();
 const requestIndexes = new Map<string, IRequestLogEntry>();
-const requestHeaders = new Map<string, ProxyHeaderMap>();
 const mockActions = new Map<string, Extract<IProxyAction, { type: 'mockResponse' }>>();
 const redirectedRequests = new Map<string, { session: Session; original: RequestDetails; target: string }>();
 let cachedRules: IProxyRule[] = [];
@@ -292,10 +291,9 @@ async function onBeforeRequest(details: RequestDetails) {
 function onBeforeSendHeaders(details: RequestDetails) {
   const session = sessions.get(details.tabId);
   if (!session) return {};
-  const original = headersToMap(details.requestHeaders);
-  requestHeaders.set(keyFor(details), original);
   const { actions } = actionsFor(session, details);
   if (!session.recording && actions.length === 0 && !requestIndexes.has(keyFor(details))) return {};
+  const original = headersToMap(details.requestHeaders);
   const headerActions = actions.filter(
     (action): action is Extract<IProxyAction, { type: 'setRequestHeaders' }> => action.type === 'setRequestHeaders',
   );
@@ -364,7 +362,6 @@ function finish(details: RequestDetails, error?: string) {
     entry.duration = Date.now() - entry.startedAt;
     notifyLogChanged(details.tabId);
   }
-  requestHeaders.delete(key);
   mockActions.delete(key);
   redirectedRequests.delete(key);
 }
@@ -385,7 +382,7 @@ browser.tabs.onRemoved.addListener((tabId) => {
   void setFirefoxCorsSession(tabId).catch((error) => logger.error('Unable to clear closed-tab CORS rules:', error));
   statuses.delete(tabId);
   requestLogs.delete(tabId);
-  for (const store of [requestIndexes, requestHeaders, mockActions, redirectedRequests]) {
+  for (const store of [requestIndexes, mockActions, redirectedRequests]) {
     for (const key of store.keys()) {
       if (key.startsWith(`${tabId}:`)) store.delete(key);
     }
@@ -425,9 +422,13 @@ browser.storage.onChanged.addListener((changes, areaName) => {
     for (const tabId of new Set([...sessions.keys(), ...pendingSessions.keys()])) void disableAdvancedProxyTransport(tabId);
     return;
   }
-  cachedRules = effectiveRules(value);
-  requestLogLimit = value.settings.requestLogLimit;
+  applyCaptureRules(effectiveRules(value), value.settings.requestLogLimit);
 });
+
+export function applyCaptureRules(rules: IProxyRule[], limit: number): void {
+  cachedRules = rules;
+  requestLogLimit = limit;
+}
 
 export async function enableAdvancedProxy(
   tabId: number,

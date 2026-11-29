@@ -53,6 +53,14 @@ it.each([undefined, false, true])('honors URL path and query case in Chrome with
   }
 });
 
+it('records without pausing requests', async () => {
+  expect((await engine.enableAdvancedProxy(9)).phase).toBe('connected');
+  const methods = debuggerApi.sendCommand.mock.calls.map(([, method]) => method);
+  expect(methods).not.toContain('Fetch.enable');
+  expect(methods).toContain('Network.enable');
+  expect(methods).not.toContain('Network.setCacheDisabled');
+});
+
 describe('pending Chrome attachments', () => {
   it.each(['navigation', 'stop', 'close'] as const)('cancels a pending attachment on %s', async (reason) => {
     let finish!: () => void;
@@ -149,10 +157,26 @@ it('records a failed response without treating it as a new request', async () =>
   engine.clearRequestLog(9);
   await engine.enableAdvancedProxy(9);
   const request = { requestId: 'failed-response', resourceType: 'Fetch', request: { url: 'https://example.com/api', method: 'GET', headers: {} } };
-  await event({ tabId: 9 }, 'Fetch.requestPaused', request);
-  await event({ tabId: 9 }, 'Fetch.requestPaused', { ...request, responseErrorReason: 'ConnectionRefused' });
+  await event({ tabId: 9 }, 'Network.requestWillBeSent', request);
+  await event({ tabId: 9 }, 'Network.loadingFailed', { requestId: request.requestId, errorText: 'ConnectionRefused' });
   expect(engine.getRequestLog(9)).toHaveLength(1);
   expect(engine.getRequestLog(9)[0]).toMatchObject({ outcome: 'failed', diagnostics: ['ConnectionRefused'] });
+});
+
+it('keeps one selectable entry when a passive request is later intercepted', async () => {
+  engine.clearRequestLog(9);
+  await engine.enableAdvancedProxy(9);
+  const request = {url: 'https://example.com/pending', method: 'GET', headers: {}};
+  await event({tabId: 9}, 'Network.requestWillBeSent', {requestId:'n1', request, type:'Fetch'});
+  const [observed] = engine.getRequestLog(9);
+  await engine.updateQuickControls(9, {...EMPTY_QUICK_CONTROLS, failure:true});
+  await event({tabId: 9}, 'Fetch.requestPaused', {requestId:'f1', networkId:'n1', request, resourceType:'Fetch'});
+  await event({tabId: 9}, 'Network.loadingFailed', {requestId:'n1', errorText:'net::ERR_FAILED'});
+  expect(engine.getRequestLog(9)).toHaveLength(1);
+  expect(engine.getRequestLog(9)[0]).toMatchObject({id:observed.id,outcome:'failed',matchedRuleIds:['session:failure']});
+  await engine.updateQuickControls(9, EMPTY_QUICK_CONTROLS);
+  await event({tabId: 9}, 'Network.requestWillBeSent', {requestId:'n2', request, type:'Fetch'});
+  expect(engine.getRequestLog(9)).toHaveLength(2);
 });
 
 it('clears a failed connection on cross-origin navigation instead of reviving a stale red icon', async () => {
@@ -186,6 +210,9 @@ describe('Chrome automatic debugger session lifetime', () => {
     await engine.enableAdvancedProxy(9);
     await engine.updateQuickControls(9, cache);
     expect((await engine.updateQuickControls(9, EMPTY_QUICK_CONTROLS)).phase).toBe('connected');
+    expect(debuggerApi.sendCommand.mock.calls.filter(([, m]) => m.startsWith('Network.')).map(([, m]) => m)).toEqual([
+      'Network.enable', 'Network.setCacheDisabled', 'Network.setCacheDisabled',
+    ]);
     expect(debuggerApi.detach).not.toHaveBeenCalled();
   });
   it('preserves an automatic session explicitly claimed by a manual start', async () => {
@@ -197,11 +224,12 @@ describe('Chrome automatic debugger session lifetime', () => {
   });
 });
 
-it('uses Network only for cache and upgrades on explicit inspection', async () => {
+it('reuses the cache control Network subscription on explicit inspection', async () => {
   expect((await engine.enableAdvancedProxy(9, { quickControls: cache })).captureEnabled).toBe(false);
   expect(debuggerApi.sendCommand.mock.calls.some((call) => call[1] === 'Fetch.enable')).toBe(false);
   expect((await engine.enableAdvancedProxy(9)).captureEnabled).toBe(true);
-  expect(debuggerApi.sendCommand.mock.calls.filter((call) => call[1] === 'Fetch.enable')).toHaveLength(1);
+  expect(debuggerApi.sendCommand.mock.calls.filter((call) => call[1] === 'Network.enable')).toHaveLength(1);
+  expect(debuggerApi.sendCommand.mock.calls.some((call) => call[1] === 'Fetch.enable')).toBe(false);
 });
 it('upgrades a cache session when request modifications are enabled', async () => {
   await engine.enableAdvancedProxy(9, { quickControls: cache });
@@ -212,11 +240,11 @@ it('evicts the index as well as the visible log', async () => {
   engine.clearRequestLog(9);
   await engine.enableAdvancedProxy(9);
   const params = (id: string) => ({ requestId: id, resourceType: 'Fetch', request: { url: 'https://example.com/api', method: 'GET', headers: {} } });
-  await event({ tabId: 9 }, 'Fetch.requestPaused', params('old'));
+  await event({ tabId: 9 }, 'Network.requestWillBeSent', params('old'));
   const old = engine.getRequestLog(9)[0];
-  for (let i = 0; i < 600; i++) await event({ tabId: 9 }, 'Fetch.requestPaused', params(String(i)));
+  for (let i = 0; i < 600; i++) await event({ tabId: 9 }, 'Network.requestWillBeSent', params(String(i)));
   expect(engine.getRequestLog(9)).toHaveLength(500);
-  await event({ tabId: 9 }, 'Fetch.requestPaused', { ...params('old'), responseStatusCode: 201 });
+  await event({ tabId: 9 }, 'Network.responseReceived', { requestId: 'old', response: { status: 201, headers: {} } });
   expect(old.status).toBeUndefined();
 });
 it('releases delayed work immediately when the session stops', async () => {
@@ -264,10 +292,12 @@ it('pauses and resumes group header actions in an already connected Chrome tab',
   expect(debuggerApi.sendCommand).toHaveBeenLastCalledWith({ tabId: 9 }, 'Fetch.continueRequest', expect.objectContaining({ headers: [{ name: 'X-Group', value: 'yes' }] }));
   state.profiles[0].enabled = false;
   storageChanged({ proxyAppState: { newValue: state } }, 'local');
-  await request('off');
-  expect(debuggerApi.sendCommand).toHaveBeenLastCalledWith({ tabId: 9 }, 'Fetch.continueRequest', { requestId: 'off' });
+  await vi.waitFor(() => expect(debuggerApi.sendCommand).toHaveBeenCalledWith({ tabId: 9 }, 'Fetch.disable'));
+  await event({tabId: 9}, 'Network.requestWillBeSent', {requestId:'off', request:{url:'https://example.com/off',method:'GET',headers:{}}});
+  expect(engine.getRequestLog(9)[0].matchedRuleIds).toEqual([]);
   state.profiles[0].enabled = true;
   storageChanged({ proxyAppState: { newValue: state } }, 'local');
+  await vi.waitFor(() => expect(debuggerApi.sendCommand.mock.calls.filter(([, method]) => method === 'Fetch.enable')).toHaveLength(2));
   await request('resumed');
   expect(debuggerApi.sendCommand).toHaveBeenLastCalledWith({ tabId: 9 }, 'Fetch.continueRequest', expect.objectContaining({ headers: [{ name: 'X-Group', value: 'yes' }] }));
 });

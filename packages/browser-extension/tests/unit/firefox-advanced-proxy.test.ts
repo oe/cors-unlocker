@@ -89,7 +89,7 @@ describe('Firefox WebRequest interception engine', () => {
 
   it('reports a genuine browser-rule setup failure instead of treating cleanup as cancellation', async () => {
     vi.mocked(browser.storage.local.get).mockResolvedValue({ proxyAppState: state([]) });
-    vi.mocked(browser.declarativeNetRequest.updateSessionRules).mockRejectedValueOnce(new Error('Browser rules unavailable'));
+    vi.mocked(browser.declarativeNetRequest.getSessionRules).mockRejectedValueOnce(new Error('Browser rules unavailable'));
     expect(await engine.enableAdvancedProxy(92)).toMatchObject({ phase: 'error', error: 'Browser rules unavailable' });
   });
   it('cancels preparation when the tab navigates before storage responds', async () => {

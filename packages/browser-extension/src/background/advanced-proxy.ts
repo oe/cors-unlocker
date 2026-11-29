@@ -55,7 +55,12 @@ interface IAdvancedProxySession {
   origin: string;
   startedByQuickControls: boolean;
   captureEnabled: boolean;
-  captureStarting?: Promise<void>;
+  captureQueue?: Promise<void>;
+  intercepting: boolean;
+  observing: boolean;
+  networkEnabled: boolean;
+  bypassingCache: boolean;
+  networkRequests: Map<string, IRequestLogEntry>;
   quickControls: QuickControls;
 }
 
@@ -66,6 +71,7 @@ interface IHeaderEntry {
 
 interface IRequestPausedParams {
   requestId: string;
+  networkId?: string;
   request: {
     url: string;
     method: string;
@@ -93,6 +99,8 @@ const statuses = new Map<number, IAdvancedProxyStatus>();
 const requestLogs = new Map<number, IRequestLogEntry[]>();
 const requestIndexes = new Map<string, IRequestLogEntry>();
 const redirectedRequests = new Map<string, { session: IAdvancedProxySession; url: string; method: string; resourceType?: string }>();
+const networkLinks = new WeakMap<IRequestLogEntry, { id: string; fetchKey?: string }>();
+let nextNetworkEntry = 0;
 let cachedRules: IProxyRule[] = [];
 let requestLogLimit = 500;
 
@@ -103,14 +111,16 @@ function headersToMap(headers: IHeaderEntry[]): ProxyHeaderMap {
 }
 
 function redactHeaders(headers: ProxyHeaderMap): ProxyHeaderMap {
-  return Object.fromEntries(Object.entries(headers).map(([name, value]) => [
-    name,
-    SENSITIVE_HEADERS.has(name.toLowerCase()) ? '••••••••' : value,
-  ]));
+  const redacted = { ...headers };
+  for (const name of Object.keys(redacted)) {
+    if (SENSITIVE_HEADERS.has(name.toLowerCase())) redacted[name] = '••••••••';
+  }
+  return redacted;
 }
 
 
 function matchingRules(session: IAdvancedProxySession, params: IRequestPausedParams): IProxyRule[] {
+  if (!cachedRules.length && !session.quickControls.cors && !session.quickControls.delayMs && !session.quickControls.failure) return [];
   const method = params.request.method.toUpperCase();
   const resourceType = normalizeResourceType(params.resourceType);
   return [...quickControlRules(session.origin, session.quickControls), ...cachedRules].filter((rule) => rule.enabled
@@ -122,7 +132,7 @@ function matchingRules(session: IAdvancedProxySession, params: IRequestPausedPar
     )));
 }
 
-function recordRequest(tabId: number, params: IRequestPausedParams, rules: IProxyRule[]): IRequestLogEntry {
+function recordRequest(tabId: number, params: IRequestPausedParams, rules: IProxyRule[], networkId?: string): IRequestLogEntry {
   const entry: IRequestLogEntry = {
     id: params.requestId,
     tabId,
@@ -138,18 +148,29 @@ function recordRequest(tabId: number, params: IRequestPausedParams, rules: IProx
     outcome: 'pending',
   };
   const entries = requestLogs.get(tabId) || [];
-  entries.unshift(entry);
-  for (const evicted of entries.splice(requestLogLimit)) {
-    const key = `${tabId}:${evicted.id}`;
-    if (requestIndexes.get(key) === evicted) requestIndexes.delete(key);
+  entries.push(entry);
+  if (entries.length > requestLogLimit) {
+    for (const evicted of entries.splice(0, entries.length - requestLogLimit)) {
+      const link = networkLinks.get(evicted);
+      const session = sessions.get(tabId);
+      if (link && session?.networkRequests.get(link.id) === evicted) {
+        session.networkRequests.delete(link.id);
+        finishNetworkCapture(tabId, session);
+      }
+      const key = link?.fetchKey ?? `${tabId}:${evicted.id}`;
+      if (requestIndexes.get(key) === evicted) requestIndexes.delete(key);
+    }
   }
   requestLogs.set(tabId, entries);
-  requestIndexes.set(`${tabId}:${params.requestId}`, entry);
+  if (networkId) {
+    networkLinks.set(entry, { id: networkId });
+    sessions.get(tabId)?.networkRequests.set(networkId, entry);
+  } else requestIndexes.set(`${tabId}:${params.requestId}`, entry);
   return entry;
 }
 
-function updateRequestLog(tabId: number, params: IRequestPausedParams, outcome?: IRequestLogEntry['outcome']) {
-  const entry = requestIndexes.get(`${tabId}:${params.requestId}`);
+function updateRequestLog(tabId: number, params: IRequestPausedParams, outcome?: IRequestLogEntry['outcome'],
+  entry = requestIndexes.get(`${tabId}:${params.requestId}`)) {
   if (!entry) return;
   if (typeof params.responseStatusCode === 'number') entry.status = params.responseStatusCode;
   if (params.responseHeaders) entry.responseHeaders = redactHeaders(headersToMap(params.responseHeaders));
@@ -243,9 +264,10 @@ async function handleRequestPaused(tabId: number, params: IRequestPausedParams) 
   }
 
   const key = `${tabId}:${params.requestId}`;
+  const observed = params.networkId ? session.networkRequests.get(params.networkId) : undefined;
   if (params.responseErrorReason) {
     redirectedRequests.delete(key);
-    const failed = requestIndexes.get(key);
+    const failed = requestIndexes.get(key) ?? observed;
     if (failed) { failed.outcome = 'failed'; failed.duration = Date.now() - failed.startedAt; failed.diagnostics.push(params.responseErrorReason); }
     await continueUnchanged(tabId, params.requestId);
     notifyLogChanged(tabId);
@@ -260,15 +282,37 @@ async function handleRequestPaused(tabId: number, params: IRequestPausedParams) 
     request: { ...params.request, url: original.url, method: original.method },
     resourceType: original.resourceType,
   } : params);
-  if (!session.recording && rules.length === 0 && !requestIndexes.has(key)) {
-    await continueUnchanged(tabId, params.requestId);
+  // A request can straddle Network observation and Fetch interception.
+  // Keep its original row and selection when Fetch takes ownership.
+  if (observed && !isResponseStage) {
+    session.networkRequests.delete(params.networkId!);
+    networkLinks.get(observed)!.fetchKey = key;
+    requestIndexes.set(key, observed);
+    finishNetworkCapture(tabId, session);
+  }
+  if (observed && rules.length) {
+    observed.matchedRuleIds = rules.map(rule => rule.id);
+    observed.matchedRules = rules.map(({id, name}) => ({id, name}));
+  }
+  if (rules.length === 0) {
+    // Release the browser before copying headers or building log entries.
+    const resumed = continueUnchanged(tabId, params.requestId);
+    if (isResponseStage && (observed || requestIndexes.has(key))) {
+      updateRequestLog(tabId, params, 'continued', observed ?? requestIndexes.get(key));
+      notifyLogChanged(tabId);
+    } else if (!isResponseStage && session.recording) {
+      const entry = observed ?? recordRequest(tabId, params, rules);
+      await resumed;
+      if (entry.outcome === 'pending') entry.outcome = 'continued';
+      notifyLogChanged(tabId);
+      return;
+    }
+    await resumed;
     return;
   }
   const actions = allActions(rules);
   const cors = actionOfType(actions, 'cors');
-  const entry = isResponseStage
-    ? requestIndexes.get(`${tabId}:${params.requestId}`)
-    : session.recording || rules.length ? recordRequest(tabId, params, rules) : undefined;
+  const entry = observed ?? (isResponseStage ? requestIndexes.get(key) : recordRequest(tabId, params, rules));
   const isCorsPreflight = !isResponseStage
     && params.request.method.toUpperCase() === 'OPTIONS'
     && !!getHeader(params.request.headers, 'access-control-request-method');
@@ -381,7 +425,7 @@ async function handleRequestPaused(tabId: number, params: IRequestPausedParams) 
   const shouldPatchResponse = isResponseStage
     && (!!cors || actions.some((action) => action.type === 'setResponseHeaders'));
   if (!shouldPatchResponse) {
-    updateRequestLog(tabId, params, 'continued');
+    updateRequestLog(tabId, params, 'continued', entry);
     await continueUnchanged(tabId, params.requestId);
     notifyLogChanged(tabId);
     return;
@@ -407,7 +451,7 @@ async function handleRequestPaused(tabId: number, params: IRequestPausedParams) 
       responsePhrase: params.responseStatusText,
       responseHeaders: headers,
     });
-    updateRequestLog(tabId, { ...params, responseHeaders: headers }, 'continued');
+    updateRequestLog(tabId, { ...params, responseHeaders: headers }, 'continued', entry);
     const original = headersToMap(params.responseHeaders || []);
     for (const { name, value } of headers) {
       if (getHeader(original, name) !== value) entry?.changes?.push({ label: `Response header: ${name}`, before: redactHeaders({ [name]: getHeader(original, name) || '(absent)' })[name], after: redactHeaders({ [name]: value })[name] });
@@ -417,24 +461,75 @@ async function handleRequestPaused(tabId: number, params: IRequestPausedParams) 
   } catch (error) {
     logger.warn('Unable to patch response headers, continuing unchanged:', error);
     await continueUnchanged(tabId, params.requestId);
-    updateRequestLog(tabId, params, 'continued');
+    updateRequestLog(tabId, params, 'continued', entry);
   }
   notifyLogChanged(tabId);
 }
 
-async function onDebuggerEvent(
+interface NetworkEvent {
+  requestId: string;
+  type?: string;
+  request?: IRequestPausedParams['request'];
+  response?: { status: number; headers: ProxyHeaderMap };
+  redirectResponse?: { status: number; headers: ProxyHeaderMap };
+  errorText?: string;
+}
+
+// Network reuses the request ID across redirects. Each hop gets its own selectable log row.
+function handleNetworkEvent(tabId: number, session: IAdvancedProxySession, method: string, data: NetworkEvent) {
+  const pending = session.networkRequests;
+  const entry = pending.get(data.requestId);
+  const response = data.redirectResponse ?? data.response;
+  if (entry && response) {
+    entry.status = response.status;
+    entry.responseHeaders = redactHeaders(response.headers);
+    entry.duration = Date.now() - entry.startedAt;
+    entry.outcome = 'continued';
+    notifyLogChanged(tabId);
+  }
+  if (method === 'Network.requestWillBeSent') {
+    if (entry) pending.delete(data.requestId);
+    if (session.observing && data.request && /^https?:\/\//i.test(data.request.url)) {
+      recordRequest(tabId, {requestId: `network:${++nextNetworkEntry}`,
+        request: data.request, resourceType: data.type}, [], data.requestId);
+      notifyLogChanged(tabId);
+    }
+  } else if (entry && (method === 'Network.loadingFailed' || method === 'Network.loadingFinished')) {
+    pending.delete(data.requestId);
+    entry.duration = Date.now() - entry.startedAt;
+    entry.outcome = method === 'Network.loadingFailed' ? 'failed' : 'continued';
+    if (data.errorText) entry.diagnostics.push(data.errorText);
+    notifyLogChanged(tabId);
+  }
+  finishNetworkCapture(tabId, session);
+}
+
+function finishNetworkCapture(tabId: number, session: IAdvancedProxySession) {
+  if (!session.observing && !session.networkRequests.size && session.networkEnabled && !session.quickControls.disableCache) {
+    void syncCapture(tabId, session).catch(error => logger.warn('Unable to finish passive capture:', error));
+  }
+}
+
+function onDebuggerEvent(
   source: chrome.debugger.Debuggee & { sessionId?: string },
   method: string,
   params?: object,
 ) {
   const tabId = source.tabId;
-  if (method !== 'Fetch.requestPaused' || typeof tabId !== 'number' || !params) return;
-  try {
-    await handleRequestPaused(tabId, params as IRequestPausedParams);
-  } catch (error) {
-    logger.error('Advanced proxy request handler failed:', error);
-    await continueUnchanged(tabId, (params as IRequestPausedParams).requestId).catch(() => undefined);
+  if (typeof tabId !== 'number' || !params || source.sessionId) return;
+  if (method !== 'Fetch.requestPaused') {
+    const session = sessions.get(tabId);
+    if (session && (session.observing || session.networkRequests.size)
+      && (method === 'Network.requestWillBeSent' || method === 'Network.responseReceived'
+        || method === 'Network.loadingFailed' || method === 'Network.loadingFinished')) {
+      handleNetworkEvent(tabId, session, method, params as NetworkEvent);
+    }
+    return;
   }
+  return handleRequestPaused(tabId, params as IRequestPausedParams).catch(error => {
+    logger.error('Advanced proxy request handler failed:', error);
+    return continueUnchanged(tabId, (params as IRequestPausedParams).requestId).catch(() => undefined);
+  });
 }
 
 function onDebuggerDetach(source: chrome.debugger.Debuggee, reason: string) {
@@ -460,17 +555,43 @@ function requiresCapture(session: IAdvancedProxySession, controls = session.quic
     rule.enabled && rule.match.initiatorOrigins.some((origin) => origin === '*' || origin === session.origin));
 }
 
-async function startCapture(tabId: number, session: IAdvancedProxySession): Promise<void> {
-  if (session.captureEnabled) return;
-  if (session.captureStarting) return session.captureStarting;
-  session.captureStarting = (async () => {
-    await chrome.debugger.sendCommand({ tabId }, 'Fetch.enable', {
-      patterns: [{ urlPattern: '*', requestStage: 'Request' }, { urlPattern: '*', requestStage: 'Response' }],
-    });
-    if (sessions.get(tabId) !== session) throw new Error('Start a proxy session first.');
-    session.captureEnabled = true;
-  })();
-  try { await session.captureStarting; } finally { session.captureStarting = undefined; }
+// Serialize protocol changes. A rule edit, a popup toggle and navigation can arrive together.
+function syncCapture(tabId: number, session: IAdvancedProxySession): Promise<void> {
+  const run = (session.captureQueue || Promise.resolve()).catch(() => undefined).then(async () => {
+    const command = async (method: string, params?: object) => {
+      if (sessions.get(tabId) !== session) throw new Error('Proxy session ended.');
+      if (params) await chrome.debugger.sendCommand({ tabId }, method, params);
+      else await chrome.debugger.sendCommand({ tabId }, method);
+      if (sessions.get(tabId) !== session) throw new Error('Proxy session ended.');
+    };
+    const intercept = requiresCapture(session);
+    const observe = session.recording && !intercept;
+    const bypass = session.quickControls.disableCache;
+    if (!session.networkEnabled && (observe || bypass)) {
+      await command('Network.enable');
+      session.networkEnabled = true;
+    }
+    if (bypass !== session.bypassingCache) {
+      await command('Network.setCacheDisabled', {cacheDisabled: bypass});
+      session.bypassingCache = bypass;
+    }
+    if (intercept !== session.intercepting) {
+      if (intercept) await command('Fetch.enable', {
+        patterns: [{ urlPattern: '*', requestStage: 'Request' }, { urlPattern: '*', requestStage: 'Response' }],
+      });
+      else await command('Fetch.disable');
+      session.intercepting = intercept;
+    }
+    session.observing = observe;
+    // Let already-started passive requests finish across a switch to interception.
+    if (session.networkEnabled && !observe && !bypass && !session.networkRequests.size) {
+      await command('Network.disable');
+      session.networkEnabled = false;
+    }
+    session.captureEnabled = observe || intercept;
+  });
+  session.captureQueue = run;
+  return run;
 }
 
 async function refreshRuleCache() {
@@ -532,15 +653,27 @@ if (__TARGET__ === 'chrome') {
       for (const tabId of new Set([...sessions.keys(), ...pendingConnections.keys()])) void disableAdvancedProxyTransport(tabId);
       return;
     }
-    cachedRules = effectiveRules(value);
-    requestLogLimit = value.settings.requestLogLimit;
-    for (const [tabId, session] of sessions) {
-      if (!session.captureEnabled && requiresCapture(session)) {
-        void startCapture(tabId, session).then(() => notifyStatus({ ...getAdvancedProxyStatus(tabId), captureEnabled: true }))
-          .catch((error) => { logger.warn('Unable to start request capture:', error); void disableAdvancedProxyTransport(tabId); });
-      }
-    }
+    void applyCaptureRules(effectiveRules(value), value.settings.requestLogLimit)
+      .catch(error => logger.warn('Unable to update request capture:', error));
   });
+}
+
+export async function applyCaptureRules(rules: IProxyRule[], limit: number): Promise<void> {
+  cachedRules = rules;
+  requestLogLimit = limit;
+  await Promise.all([...sessions].map(async ([tabId, session]) => {
+    const wasEnabled = session.captureEnabled;
+    try {
+      await syncCapture(tabId, session);
+      if (sessions.get(tabId) === session && session.captureEnabled !== wasEnabled) {
+        await notifyStatus({ ...getAdvancedProxyStatus(tabId), captureEnabled: session.captureEnabled });
+      }
+    } catch (error) {
+      if (sessions.get(tabId) !== session) return;
+      await disableAdvancedProxyTransport(tabId);
+      throw error;
+    }
+  }));
 }
 
 export async function enableAdvancedProxy(
@@ -594,14 +727,14 @@ async function connectAdvancedProxy(tabId: number, options: { quickControls?: Qu
   const existing = sessions.get(tabId);
   if (existing) {
     if (existing.origin !== url.origin) return disableAdvancedProxyTransport(tabId);
-    if (options.automatic && !existing.captureEnabled && requiresCapture(existing)) {
-      await startCapture(tabId, existing);
+    if (options.automatic && requiresCapture(existing)) {
+      await syncCapture(tabId, existing);
       await notifyStatus({ ...getAdvancedProxyStatus(tabId), captureEnabled: true });
     }
     // An explicit start takes ownership of an already-running automatic session.
     if (!options.automatic && !options.quickControls) {
       existing.recording = true;
-      await startCapture(tabId, existing);
+      await syncCapture(tabId, existing);
       await checkConnectionScope(tabId, connection);
       existing.startedByQuickControls = false;
       await notifyStatus({ ...getAdvancedProxyStatus(tabId), captureEnabled: true });
@@ -619,18 +752,15 @@ async function connectAdvancedProxy(tabId: number, options: { quickControls?: Qu
     await checkConnectionScope(tabId, connection);
     sessions.set(tabId, {
       abort: new AbortController(),
-      captureEnabled: false,
+      captureEnabled: false, intercepting: false, observing: false, networkEnabled: false,
+      bypassingCache: false, networkRequests: new Map(),
       recording: !options.automatic && !options.quickControls,
       startedByQuickControls: !!options.quickControls,
       origin: url.origin,
       quickControls,
     });
-    await chrome.debugger.sendCommand({ tabId }, 'Network.enable');
-    await checkConnectionScope(tabId, connection);
-    await chrome.debugger.sendCommand({ tabId }, 'Network.setCacheDisabled', { cacheDisabled: quickControls.disableCache });
-    await checkConnectionScope(tabId, connection);
     const session = sessions.get(tabId)!;
-    if (!options.quickControls || !quickControls.disableCache || requiresCapture(session)) await startCapture(tabId, session);
+    await syncCapture(tabId, session);
     await checkConnectionScope(tabId, connection);
     const status = { tabId, phase: 'connected', origin: url.origin, quickControls, captureEnabled: session.captureEnabled } satisfies IAdvancedProxyStatus;
     await notifyStatus(status);
@@ -670,13 +800,13 @@ export async function updateQuickControls(tabId: number, value: unknown): Promis
   if (session.startedByQuickControls && !hasActiveQuickControls(quickControls) && !hasRuntimeRules(cachedRules, session.origin)) {
     return disableAdvancedProxyTransport(tabId);
   }
-  if (session.quickControls.disableCache !== quickControls.disableCache) {
-    await chrome.debugger.sendCommand({ tabId }, 'Network.setCacheDisabled', { cacheDisabled: quickControls.disableCache });
-    if (sessions.get(tabId) !== session) throw new Error('Start a proxy session first.');
-  }
-  if (requiresCapture(session, quickControls)) await startCapture(tabId, session);
-  if (sessions.get(tabId) !== session) throw new Error('Start a proxy session first.');
   session.quickControls = quickControls;
+  try {
+    await syncCapture(tabId, session);
+  } catch (error) {
+    if (sessions.get(tabId) === session) await disableAdvancedProxyTransport(tabId);
+    throw error;
+  }
   const status = { tabId, phase: 'connected', origin: session.origin, quickControls, captureEnabled: session.captureEnabled } satisfies IAdvancedProxyStatus;
   await notifyStatus(status);
   return status;
@@ -746,11 +876,14 @@ export function getAdvancedProxyStatus(tabId: number): IAdvancedProxyStatus {
 }
 
 export function getRequestLog(tabId: number): IRequestLogEntry[] {
-  return [...(requestLogs.get(tabId) || [])];
+  return (requestLogs.get(tabId) || []).slice().reverse();
 }
 
 export function clearRequestLog(tabId: number): void {
   requestLogs.delete(tabId);
+  const session = sessions.get(tabId);
+  session?.networkRequests.clear();
+  if (session) finishNetworkCapture(tabId, session);
   for (const key of requestIndexes.keys()) {
     if (key.startsWith(`${tabId}:`)) requestIndexes.delete(key);
   }

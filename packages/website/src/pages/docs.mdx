@@ -16,13 +16,15 @@ Wireflip changes requests inside Chrome and Firefox. You can repair CORS, edit h
 
 Browser settings pages and extension-store pages cannot be intercepted. Use a normal website or your local development page.
 
+These steps use Wireflip 2.1. In 2.0, use **Start tab session** and **Stop tab session** for session-based controls.
+
 ## Your first CORS repair
 
 1. On the affected page, open Wireflip's Popup.
 2. Under **Temporary changes**, turn on **CORS repair**. This starts a session for the current tab. Chrome displays its standard debugging banner.
 3. Repeat the request in your application. If your application sends cookies or authentication credentials, enable **Allow credentials** only for a page you trust.
-4. Click **Inspect and modify requests** to see captured requests and their applied changes.
-5. Click **Stop tab session** when finished. Temporary changes reset.
+4. To inspect traffic, click **Inspect and modify requests**, choose **Start recording requests**, then repeat the request.
+5. Choose **Reset temporary changes** when finished. If you started recording, **Stop recording requests** also clears temporary changes.
 
 Connecting a session alone does not turn on CORS repair. Enable the control explicitly. Firefox can repair response headers but cannot synthesize a failed preflight; that case still needs server support.
 
@@ -40,9 +42,9 @@ Connecting a session alone does not turn on CORS repair. Enable the control expl
 
 ## Temporary controls and saved rules
 
-**Temporary changes** affect the current tab and reset when you stop its session, close it or navigate to another origin.
+**Temporary changes** affect the current tab and reset when you reset them, stop recording, close the tab or navigate to another origin.
 
-**Saved rules** keep their enabled state. Persistent header, redirect and blocking rules can continue across matching tabs after a session stops. Mocks, delays and simulated failures require a running tab session. A rule group pauses saved rules without changing their individual switches.
+**Saved rules** keep their enabled state. In Wireflip 2.1, enabled rules run automatically on matching pages, including mocks, delays and simulated failures. Stopping recording leaves those rules active. A rule group pauses saved rules without changing their individual switches.
 
 Read the [extension guide](/docs/guide/) for the complete workflow, including rule matching, groups, Inspector and backups.
 

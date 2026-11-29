@@ -44,7 +44,7 @@ describe('event-driven toolbar updates', () => {
   it('updates the tooltip when controls change while the green ON state stays the same', async () => {
     const status: IAdvancedProxyStatus = { tabId: 1, phase: 'connected', captureEnabled: false, quickControls: { ...EMPTY_QUICK_CONTROLS, disableCache: true } };
     statuses.set(1, status); await toolbar.refreshToolbarTab(1);
-    expect(action.setTitle).toHaveBeenLastCalledWith({ tabId: 1, title: 'Wireflip\nRecording requests\nNot recording requests\nThis tab · temporary\n• Disable cache\n0 persistent rules enabled' });
+    expect(action.setTitle).toHaveBeenLastCalledWith({ tabId: 1, title: 'Wireflip\nTemporary changes active\nNot recording requests\nThis tab · temporary\n• Disable cache\n0 persistent rules enabled' });
     statuses.set(1, { ...status, captureEnabled: true, quickControls: { ...EMPTY_QUICK_CONTROLS, delayMs: 3000 } });
     await toolbar.refreshToolbarTab(1);
     expect(action.setTitle).toHaveBeenLastCalledWith({ tabId: 1, title: 'Wireflip\nRecording requests\nThis tab · temporary\n• Request delay: 3 s\n0 persistent rules enabled' });

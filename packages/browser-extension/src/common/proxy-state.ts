@@ -183,11 +183,10 @@ export function migrateLegacyState(
 export function isProxyAppState(value: unknown): value is IProxyAppState {
   if (!value || typeof value !== 'object') return false;
   const state = value as Partial<IProxyAppState>;
-  return state.schemaVersion === CURRENT_SCHEMA_VERSION
-    && isSettings(state.settings)
-    && Array.isArray(state.rules)
-    && state.rules.every(isProxyRule)
-    && new Set(state.rules.map((rule) => rule.id)).size === state.rules.length
+  if (state.schemaVersion !== CURRENT_SCHEMA_VERSION || !isSettings(state.settings)
+    || !Array.isArray(state.rules) || !state.rules.every(isProxyRule)) return false;
+  const ruleIds = new Set(state.rules.map(rule => rule.id));
+  return ruleIds.size === state.rules.length
     && new Set(state.rules.filter((rule) => rule.source === 'legacy-cors').map((rule) => rule.legacyRuleId)).size
       === state.rules.filter((rule) => rule.source === 'legacy-cors').length
     && Array.isArray(state.profiles)
@@ -202,7 +201,7 @@ export function isProxyAppState(value: unknown): value is IProxyAppState {
         && Object.entries(profile.scenario.ruleRefs).every(([ref, id]) => /^r\d+$/.test(ref)
           && typeof id === 'string')))
       && isStringArray(profile.ruleIds)
-      && profile.ruleIds.every((id) => state.rules!.some((rule) => rule.id === id)))
+      && profile.ruleIds.every((id) => ruleIds.has(id)))
     && state.profiles.length <= 100
     && new Set(state.profiles.map((profile) => profile.id)).size === state.profiles.length
     && new Set(state.profiles.flatMap((profile) => profile.ruleIds)).size === state.profiles.flatMap((profile) => profile.ruleIds).length

@@ -57,6 +57,9 @@ class PlaygroundTests(native.FirefoxTests):
         self.wait(lambda: self.js("""return Array.from(document.querySelectorAll("button")).some(b=>b.textContent.trim()===arguments[0] && !b.disabled);""", label))
         self.js("""Array.from(document.querySelectorAll("button")).find(b=>b.textContent.trim()===arguments[0]).click();""", label)
 
+    def open_examples(self):
+        self.wait(lambda: self.js("""const summary=Array.from(document.querySelectorAll('summary')).find(s=>s.textContent.trim()==='More examples and rule editor');if (!summary) return false;if (!summary.parentElement.open) summary.click();return true;"""))
+
     def fill(self, selector, value):
         self.js("""const el=document.querySelector(arguments[0]);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,arguments[1]);el.dispatchEvent(new Event("input",{bubbles:true}));""", selector, value)
 
@@ -73,6 +76,7 @@ class PlaygroundTests(native.FirefoxTests):
         # Keep the public recipe URL and actions exactly as a visitor receives them.
         self.switch(self.target)
         self.navigate(self.site_origin + '/playground/')
+        self.open_examples()
         self.wait(lambda: self.text(), lambda text: 'Extension connected · firefox' in text)
         self.click('Add rule in Wireflip')
         self.wait(lambda: self.message('getProxyState'), lambda state: len(state['rules']) == 1)
@@ -98,6 +102,7 @@ class PlaygroundTests(native.FirefoxTests):
     def test_mock_journey(self):
         self.switch(self.target)
         self.navigate(self.site_origin + '/playground/')
+        self.open_examples()
         self.wait(lambda: self.text(), lambda text: 'Extension connected · firefox' in text)
         self.assertTrue(self.js("""return document.querySelector('button[aria-label="Test mock"]').disabled;"""))
         self.assertIn('First add and enable', self.text())
@@ -139,6 +144,7 @@ class PlaygroundTests(native.FirefoxTests):
         # Refresh restores this custom recipe and reopens rather than duplicating it.
         self.switch(self.target)
         self.navigate(self.site_origin + '/playground/')
+        self.open_examples()
         self.wait(lambda: self.text(), lambda text: 'Extension connected · firefox' in text)
         self.assertEqual(self.js("""return document.querySelector('input[aria-label="Probe URL"]').value;"""), upstream)
         self.click('Open rule in Wireflip')

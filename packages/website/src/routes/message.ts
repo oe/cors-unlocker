@@ -11,10 +11,11 @@ const IS_FIREFOX = /firefox/i.test(navigator.userAgent);
 const extObject = typeof chrome !== 'undefined' ? chrome : (typeof browser !== 'undefined' ? browser : null);
 
 // event callbacks map for Firefox bridge
-const EVENT_CALLBACKS_MAP: Record<
-  string,
-  [(v: any) => void, (v: any) => void]
-> = {};
+const pendingReplies = new Map<string, {
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+  timer?: number;
+}>();
 
 // get the basic config from the query string
 const BASIC_CONFIG = (() => {
@@ -89,7 +90,7 @@ const messageCallbacks = {
     const rule: any = await sendMessage2ext('getRule');
     if (rule && !rule.disabled) {
       // already enabled, nothing to do
-      if (!options || typeof options.credentials === 'undefined') return { enable: true, credentials: rule.credentials };
+      if (!options || typeof options.credentials === 'undefined') return { enabled: true, credentials: rule.credentials };
       if (rule.credentials === options.credentials) return { enabled: true, credentials: rule.credentials };
     }
 
@@ -126,9 +127,11 @@ window.addEventListener('message', async (event) => {
   }
   // message from content script bridge
   if (data.type === 'from-cs' && event.source === window) {
-    const eventItem = EVENT_CALLBACKS_MAP[data.id];
-    if (!eventItem) return;
-    const [resolve, reject] = eventItem;
+    const reply = pendingReplies.get(data.id);
+    if (!reply) return;
+    pendingReplies.delete(data.id);
+    window.clearTimeout(reply.timer);
+    const { resolve, reject } = reply;
     if (data.error) {
       return reject(data.error);
     }
@@ -228,7 +231,7 @@ function sendMessage2ext(method: string, payload?: any, timeout?: number) {
         // instead of the polyfill response envelope above. Preserve typed cancellation.
         const message = extObject.runtime.lastError.message || 'Connection failed';
         try {
-          const error: unknown = JSON.parse(message);
+          const error: unknown = JSON.parse(message.replace(/^(?:Uncaught )?Error: /, ''));
           if (error && typeof error === 'object' && 'type' in error && 'message' in error
             && typeof error.type === 'string' && typeof error.message === 'string') return reject(error);
         } catch { /* Non-JSON browser failures remain communication errors. */ }
@@ -254,7 +257,11 @@ function sendMessage2ext(method: string, payload?: any, timeout?: number) {
 function sendMessage2extViaContentScript(method: string, payload?: any, timeout?: number) {
   return new Promise((resolve, reject) => {
     const id = Math.random().toString(36).substring(2, 15);
-    EVENT_CALLBACKS_MAP[id] = [resolve, reject];
+    const timer = timeout === undefined ? undefined : window.setTimeout(() => {
+      pendingReplies.delete(id);
+      reject({ type: 'timeout', message: `Message "${method}" timed out after ${timeout}ms` });
+    }, timeout);
+    pendingReplies.set(id, { resolve, reject, timer });
     window.postMessage({
       type: 'to-cs',
       id,
@@ -264,17 +271,7 @@ function sendMessage2extViaContentScript(method: string, payload?: any, timeout?
         origin: BASIC_CONFIG.origin
       }
     }, '*');
-    if (timeout) {
-      setTimeout(() => {
-        if (!EVENT_CALLBACKS_MAP[id]) return;
-        const [_, rejectFn] = EVENT_CALLBACKS_MAP[id];
-        delete EVENT_CALLBACKS_MAP[id];
-        rejectFn({
-          type: 'timeout',
-          message: `Message "${method}" timed out after ${timeout}ms`
-        });
-      }, timeout);
-    }  
+
   })
 }
 

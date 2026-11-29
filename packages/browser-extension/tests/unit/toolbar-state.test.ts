@@ -34,7 +34,7 @@ describe('toolbar state semantics', () => {
       tabId: 1, phase: 'connected', captureEnabled: false,
       quickControls: { ...EMPTY_QUICK_CONTROLS, disableCache: true },
     }, 0, 'zh-CN');
-    expect(result).toEqual({ state: 'connected', badge: 'ON', title: 'Wireflip\n正在记录请求\n未开启请求记录\n当前页 · 临时\n• 禁用缓存\n0 条持久规则已启用' });
+    expect(result).toEqual({ state: 'connected', badge: 'ON', title: 'Wireflip\n临时修改正在生效\n未开启请求记录\n当前页 · 临时\n• 禁用缓存\n0 条持久规则已启用' });
   });
   it('lists combined controls and capture independently of persistent rules', () => {
     expect(toolbarPresentation(url, {
@@ -77,4 +77,9 @@ it('reports saved runtime rules as preparing until execution is actually ready',
   expect(toolbarPresentation(url, { tabId: 1, phase: 'connected', recording: false }, 0, 'en', summary)).toMatchObject({
     state: 'rules', badge: '1',
   });
+});
+
+it('counts saved rules once even when a rule compiles to several browser entries', () => {
+  const summary = { enabledRules: 1, sessionRules: 0, pausedRules: 0, pausedGroups: [] };
+  expect(toolbarPresentation(url, { tabId: 1, phase: 'disabled' }, 3, 'en', summary).badge).toBe('1');
 });

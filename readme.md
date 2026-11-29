@@ -4,13 +4,13 @@
 
 Wireflip is a browser-native request lab for Chrome and Firefox: CORS repair, response mocking, latency and failure simulation, redirects, blocking, header rewriting, and optional request recording.
 
-The current release is **extension 2.1.0 and SDK 2.1.0**. Enabled saved rules run automatically on all matching supported pages; recording and temporary tab controls are separate. Firefox 2.1.0 is public. Chrome 2.1.0 has been submitted for review, while its public version remains 2.0.0; SDK 2.1.0 publication is in progress. See the [execution model](docs/rule-execution.md) and [release checklist](docs/release-2.1.md).
+The current release is **extension 2.1.0 and SDK 2.1.0**. Enabled saved rules run automatically on all matching supported pages; recording and temporary tab controls are separate. The browser stores and npm update independently. Check the installed extension’s capabilities before enabling a website integration. See the [execution model](docs/rule-execution.md) and [release checklist](docs/release-2.1.md).
 
 No native client is required. Chrome uses Chrome DevTools Protocol through `chrome.debugger`, so Chrome displays its standard debugging disclosure while a tab is attached. Firefox uses blocking WebRequest APIs and does not show a debugger banner.
 
 ## Migrating from CORS Unlocker
 
-Existing `cors-unlocker@0.1.0` integrations remain supported. The old `cors.forth.ink` hostname and its `/message/` bridge are retained; public pages redirect to the new website. Upgrading the SDK is optional and does not require reinstalling the extension. [`wireflip@0.2.0`](https://www.npmjs.com/package/wireflip) is available on npm and requires Wireflip 2.0. Wireflip 2.0.0 is available on the [Chrome Web Store](https://chromewebstore.google.com/detail/knhlkjdfmgkmelcjfnbbhpphkmjjacng) and [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/cors-unlocker/). Update the extension before migrating the SDK; existing integrations remain supported.
+Existing `cors-unlocker@0.1.0` integrations remain supported. The old `cors.forth.ink` hostname and its `/message/` bridge are retained; public pages redirect to the new website. Upgrading the SDK is optional and does not require reinstalling the extension. The [Wireflip SDK](https://www.npmjs.com/package/wireflip) supports basic CORS and drafts with extension 2.0 and direct rule control with extension 2.1. Install the extension from the [Chrome Web Store](https://chromewebstore.google.com/detail/knhlkjdfmgkmelcjfnbbhpphkmjjacng) and [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/cors-unlocker/). Update the extension before migrating the SDK; existing integrations remain supported.
 
 See the [migration guide](packages/website/src/pages/migration.mdx) for the API mapping, user-confirmation changes and upgrade steps. DNS and old-origin bridge deployment remain separate operational prerequisites.
 
@@ -53,14 +53,14 @@ Disable cache bypasses HTTP cache without clearing stored data or bypassing serv
 
 The toolbar follows each tab: gray when inactive, blue with the enabled saved-rule count, green **ON** while recording or applying temporary changes, amber **…** while preparing, and red **!** when execution needs attention. Gray **OFF** means relevant saved rules are paused by groups.
 
-Hover for enabled counts, paused groups, applied temporary controls and errors. These describe configuration and execution state, not proof that a request changed. Click for group switches and temporary controls. **Retry rules** resumes saved execution without starting a recording; **Start recording** and **Stop recording** control optional recording.
+Hover for enabled counts, paused groups, applied temporary controls and errors. These describe configuration and execution state, not proof that a request changed. Click for group switches and temporary controls. **Retry rules** resumes saved execution without starting a recording; **Start recording requests** and **Stop recording requests** control optional recording.
 
 Chrome may display its native debugging indicator on matching pages. Stopping it through the browser is respected for that tab, with an explicit retry rather than an automatic reconnect loop. Navigation to another origin reconciles the new page's rules and clears temporary controls.
 
 ## First request: mock an API response
 
 1. Open your application tab, then choose **Inspect and modify requests** from the popup.
-2. Choose **Start recording** and trigger the API request in your application.
+2. Choose **Start recording requests** and trigger the API request in your application.
 3. Select the request in the **Requests** tab, then choose **Mock** (Chrome) or **Replace body** (Firefox).
 4. Enter the response body and save. The captured page origin, URL, method, and resource type are already filled in.
    Expand **Request matching** to rename the rule or change its scope; the default URL includes query parameters.
@@ -69,7 +69,7 @@ Chrome may display its native debugging indicator on matching pages. Stopping it
 
 Saved site rules appear in the **Rules** tab with their enabled or paused state.
 Use **Disable this rule** after verification to restore the original behavior, unless other rules apply.
-**Reset temporary changes** clears popup controls. **Stop recording** stops additional traffic recording and clears temporary controls; enabled saved rules keep running. Turn a rule or group off to stop its saved changes.
+**Reset temporary changes** clears popup controls. **Stop recording requests** stops additional traffic recording and clears temporary controls; enabled saved rules keep running. Turn a rule or group off to stop its saved changes.
 Firefox response replacement still contacts the server and preserves its status.
 
 Response bodies and **Advanced JSON** have a lightweight JSON editor. Choose **Format JSON**
@@ -229,10 +229,7 @@ MIT
 
 ## Runtime resource use
 
-A Chrome session started with only Disable cache uses the Network domain without pausing requests,
-provided no enabled rule applies to the site. Inspector offers **Start recording** to enable
-capture. Enabling another request-changing control or adding an applicable rule also enables capture;
-once enabled, capture remains active until that session stops.
+Chrome records unmodified traffic through passive Network events. A rule or temporary control that changes requests on the site switches the recording tab to Fetch interception. Removing the last applicable change returns recording to passive observation. Disable cache on its own also works without pausing requests.
 
 Both engines evict internal log indexes along with visible records. Log notifications are combined in
 100 ms windows per tab; Inspector refreshes logs without rereading rule storage on every notification.

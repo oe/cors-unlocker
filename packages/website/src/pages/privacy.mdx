@@ -48,7 +48,7 @@ Recording is separate and starts explicitly. Stopping recording clears temporary
 
 The new `wireflip` SDK communicates through a packaged content-script bridge. The retained `cors-unlocker` SDK uses its original iframe on `cors.forth.ink`; that bridge exchanges messages locally between the calling page and extension and does not upload request logs. The extension derives scope from the actual calling page instead of trusting an arbitrary origin supplied by page JavaScript.
 
-Website changes require approval in a Wireflip-owned window unless the user has manually trusted that exact origin in the popup. Credential access still requires confirmation. Trust applies only to the site's own rules; websites cannot manage manual, older unowned or other-origin rules. Revoking trust restores prompts without changing saved rules. Drafts are disabled for review; a website may request an enabled rule after approval. SDK calls are size- and rate-limited. The legacy hosted bridge retains its existing page confirmation in addition to the extension's authorization boundary.
+Website changes require approval in a Wireflip-owned window unless the user has manually trusted that exact origin in the popup. Credential access still requires confirmation. Rule editing and deletion are limited to rules owned by that site. A site can also ask to enable its existing CORS setting with user approval, or turn that setting off. Revoking trust restores prompts without changing saved rules. Drafts are disabled for review; a website may request an enabled rule after approval. SDK calls are size- and rate-limited. With extension 2.1, the legacy hosted bridge uses Wireflip’s approval window for enable requests. Older extensions use the bridge’s page confirmation.
 
 ## v1 migration
 

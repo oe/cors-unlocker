@@ -8,7 +8,7 @@ Extension 2.1.0 is public on Firefox and submitted for review on Chrome; the pub
 
 - Enabled saved rules run automatically on every matching supported page. Recording is optional; temporary controls affect only their selected tab. Rule and group switches control saved execution.
 - The browser fast path uses `declarativeNetRequest` for CORS, request/response headers, redirects, and blocking without a debugging banner.
-- Chrome automatically prepares the tab-scoped Chrome DevTools Protocol `Fetch` domain for inspection, preflight/response repair, static mocks, delays, and network failures. Chrome shows its standard debugging disclosure while attached.
+- Chrome automatically prepares the tab-scoped Chrome DevTools Protocol `Fetch` domain for preflight/response repair, static mocks, delays, and network failures. Recording on its own observes Network events without pausing requests. Chrome shows its standard debugging disclosure while attached.
 - Firefox automatically prepares blocking `webRequest` listeners for inspection, headers, redirect, block, delay, failure simulation, and response-body replacement. Tab-scoped DNR applies CORS headers because Firefox MV3 restricts those changes in WebRequest. Body mocks preserve the server HTTP status and require an actual response.
 - The page bridge exposes the origin-scoped `wireflip` npm SDK. It derives scope from the browser sender tab, confirms CORS changes, retains disabled drafts, and supports one extension-owned confirmation to enable an origin-scoped rule and prepare its execution. Page code never receives captured traffic.
 

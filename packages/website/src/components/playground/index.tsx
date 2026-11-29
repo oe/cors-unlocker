@@ -1,4 +1,5 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import TimeoutDemo from './timeout-demo';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
 import {
   ArrowRightLeft,
   Ban,
@@ -122,6 +123,35 @@ const SCENARIOS: Scenario[] = [
 const DEFAULT_SCENARIO = SCENARIOS.find(scenario => scenario.id === 'mock') || SCENARIOS[0];
 const ORDERED_SCENARIOS = [DEFAULT_SCENARIO, ...SCENARIOS.filter(scenario => scenario.id !== DEFAULT_SCENARIO.id)];
 
+type SavedRecipe = {
+  selectedId: ScenarioId;
+  name: string;
+  urlPattern: string;
+  testUrl: string;
+  actionJson: string;
+  fingerprint: string;
+  ruleId?: string;
+};
+
+const LAST_RECIPE = 'wireflip:playground-draft';
+
+function readRecipe(key: string): SavedRecipe | undefined {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+    if (!saved || !SCENARIOS.some(scenario => scenario.id === saved.selectedId)
+      || !['name', 'urlPattern', 'testUrl', 'actionJson', 'fingerprint'].every(field => typeof saved[field] === 'string')) return;
+    // Discard only the obsolete shipped recipe, preserving customized v1 drafts.
+    if (saved.selectedId === 'mock' && saved.name === 'Playground · Mock response'
+      && saved.urlPattern === 'https://jsonplaceholder.typicode.com/todos/1' && saved.testUrl === saved.urlPattern) {
+      const oldMock = DEFAULT_SCENARIO.actions[0];
+      if (oldMock.type === 'mockResponse' && JSON.stringify(JSON.parse(saved.actionJson)) === JSON.stringify([
+        { ...oldMock, headers: { 'Content-Type': 'application/json' } },
+      ])) return;
+    }
+    return { ...saved, ruleId: typeof saved.ruleId === 'string' ? saved.ruleId : undefined };
+  } catch { return; }
+}
+
 type RequestResult = {
   kind: 'verified' | 'observed' | 'error';
   summary: string;
@@ -156,7 +186,9 @@ export default function Playground() {
   const [result, setResult] = useState<RequestResult | null>(null);
   const [ruleId, setRuleId] = useState<string | undefined>();
   const [draftFingerprint, setDraftFingerprint] = useState<string | null>(null);
+  const recipes = useRef(new Map<ScenarioId, SavedRecipe>());
   const fingerprint = JSON.stringify([name, urlPattern, actionJson]);
+  const hasSavedRecipe = draftFingerprint !== null;
   const draftCreated = draftFingerprint === fingerprint;
   let actions: DraftAction[] = [];
   try { const parsed: unknown = JSON.parse(actionJson); if (Array.isArray(parsed)) actions = parsed; } catch { /* The editor reports syntax errors on submission. */ }
@@ -174,9 +206,9 @@ export default function Playground() {
     setPending('connect');
     try {
       const next = await intercept.connect();
+      setStatus(null);
       setSession(next);
-      setStatus(await next.getStatus());
-      setMessage('Extension detected. Add the recipe, enable its rule in Wireflip, then return to this tab.');
+      setMessage(next.capabilities.ruleActivation ? 'Extension detected. Choose an example to enable.' : 'Extension detected. Add the recipe, enable its rule in Wireflip, then return to this tab.');
     } catch (error) {
       setSession(null);
       setStatus(null);
@@ -186,41 +218,62 @@ export default function Playground() {
     }
   };
 
+  const selectRecipe = (scenario: Scenario, saved?: SavedRecipe) => {
+    setSelectedId(scenario.id);
+    setName(saved?.name ?? `Playground · ${scenario.name}`);
+    setUrlPattern(saved?.urlPattern ?? scenario.urlPattern);
+    setTestUrl(saved?.testUrl ?? scenario.testUrl);
+    setActionJson(saved?.actionJson ?? JSON.stringify(scenario.actions, null, 2));
+    setDraftFingerprint(saved?.fingerprint ?? null);
+    setRuleId(saved?.ruleId);
+    setResult(null);
+    setOperationError('');
+  };
+
   useEffect(() => {
-    try {
-      let saved = JSON.parse(sessionStorage.getItem('wireflip:playground-draft') || 'null');
-      // Replace only the untouched, previously shipped default recipe. Its old
-      // saved rule targets /todos/1 and cannot override the corrected /todos/2 recipe.
-      const oldActions = [{ type: 'mockResponse', status: 200, headers: { 'Content-Type': 'application/json' }, body: DEFAULT_SCENARIO.actions[0].type === 'mockResponse' ? DEFAULT_SCENARIO.actions[0].body : '' }];
-      if (saved?.selectedId === 'mock' && saved.name === 'Playground · Mock response'
-        && saved.urlPattern === 'https://jsonplaceholder.typicode.com/todos/1'
-        && saved.testUrl === saved.urlPattern && JSON.stringify(JSON.parse(saved.actionJson)) === JSON.stringify(oldActions)) {
-        saved = null;
-        sessionStorage.removeItem('wireflip:playground-draft');
-      }
-      if (saved && SCENARIOS.some(scenario => scenario.id === saved.selectedId)
-        && ['name', 'urlPattern', 'testUrl', 'actionJson', 'fingerprint'].every(key => typeof saved[key] === 'string')) {
-        setSelectedId(saved.selectedId); setName(saved.name); setUrlPattern(saved.urlPattern);
-        setTestUrl(saved.testUrl); setActionJson(saved.actionJson); setDraftFingerprint(saved.fingerprint); setRuleId(typeof saved.ruleId === 'string' ? saved.ruleId : undefined);
-      }
-    } catch { /* Storage may be unavailable. */ }
+    let selected: string | null = null;
+    try { selected = sessionStorage.getItem(LAST_RECIPE + ':selected'); } catch { /* Storage is optional. */ }
+    const saved = selected ? readRecipe(LAST_RECIPE + ':' + selected) : readRecipe(LAST_RECIPE);
+    const scenario = SCENARIOS.find(item => item.id === (saved?.selectedId ?? selected));
+    if (saved && scenario) {
+      recipes.current.set(scenario.id, saved);
+      try { sessionStorage.setItem(LAST_RECIPE + ':' + scenario.id, JSON.stringify(saved)); } catch { /* Storage is optional. */ }
+    }
+    if (scenario) selectRecipe(scenario, saved);
     void connect();
   }, []);
 
   useEffect(() => {
     if (!session) return;
     let active = true;
+    let inFlight = false;
     const refresh = () => {
-      if (document.visibilityState !== 'visible') return;
-      void session.getStatus(ruleId ? { ruleId } : undefined).then((next) => { if (active) { setStatus(next); if (next.rule === null) { setRuleId(undefined); setDraftFingerprint(null); } } }).catch(() => {
-        if (active) { setStatus(null); setSession(null); setMessage('Connection lost. Check the extension and reconnect.'); }
-      });
+      if (inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
+      void session.getStatus(ruleId ? { ruleId } : undefined).then(next => {
+        if (!active) return;
+        setStatus(next);
+        if (!ruleId || next.rule !== null) return;
+        recipes.current.delete(selectedId);
+        try {
+          sessionStorage.removeItem(LAST_RECIPE + ':' + selectedId);
+          sessionStorage.removeItem(LAST_RECIPE);
+        } catch { /* Storage is optional. */ }
+        setRuleId(undefined);
+        setDraftFingerprint(null);
+      }).catch(() => {
+        if (!active) return;
+        setStatus(null);
+        setSession(null);
+        setMessage('Connection lost. Check the extension and reconnect.');
+      }).finally(() => { inFlight = false; });
     };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
-    const timer = window.setInterval(refresh, 2_000);
+    refresh();
+    const timer = window.setInterval(refresh, hasSavedRecipe ? 2_000 : 30_000);
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-  }, [session, ruleId]);
+  }, [session, ruleId, selectedId, hasSavedRecipe]);
 
   const formatActions = () => {
     setOperationError('');
@@ -229,15 +282,12 @@ export default function Playground() {
   };
 
   const chooseScenario = (scenario: Scenario) => {
-    setOperationError('');
-    setSelectedId(scenario.id);
-    setName(`Playground · ${scenario.name}`);
-    setUrlPattern(scenario.urlPattern);
-    setTestUrl(scenario.testUrl);
-    setActionJson(JSON.stringify(scenario.actions, null, 2));
-    setResult(null);
-    setDraftFingerprint(null);
-    setRuleId(undefined);
+    if (scenario.id === selectedId) return;
+    const saved = recipes.current.get(scenario.id) ?? readRecipe(LAST_RECIPE + ':' + scenario.id);
+    selectRecipe(scenario, saved);
+    try {
+      sessionStorage.setItem(LAST_RECIPE + ':selected', scenario.id);
+    } catch { /* The in-memory recipes remain available. */ }
   };
 
   const createDraft = async () => {
@@ -261,7 +311,13 @@ export default function Playground() {
       // Retain the committed rule even if the following status read loses the connection.
       setRuleId(added.id);
       setDraftFingerprint(fingerprint);
-      try { sessionStorage.setItem('wireflip:playground-draft', JSON.stringify({ selectedId, name, urlPattern, testUrl, actionJson, fingerprint, ruleId: added.id })); } catch { /* Testing still works without storage. */ }
+      const saved = { selectedId, name, urlPattern, testUrl, actionJson, fingerprint, ruleId: added.id };
+      recipes.current.set(selectedId, saved);
+      try {
+        sessionStorage.setItem(LAST_RECIPE + ':' + selectedId, JSON.stringify(saved));
+        sessionStorage.setItem(LAST_RECIPE + ':selected', selectedId);
+        sessionStorage.removeItem(LAST_RECIPE);
+      } catch { /* Testing still works without storage. */ }
       setStatus(await session.getStatus({ ruleId: added.id }));
       if ('ready' in added && !added.ready) setOperationError(added.error || 'The rule needs attention in Wireflip.');
       setMessage(directActivation ? 'Rule enabled. It runs automatically on matching pages from this site.' : 'Rule added disabled. Turn on its switch in Wireflip, then return to the Playground tab' + (requiresSession ? ' and open the toolbar icon → Start tab session.' : ' to test it.'));
@@ -290,6 +346,7 @@ export default function Playground() {
     if (!session || !draftCreated) return;
     setPending('request');
     setResult(null);
+    setOperationError('');
     const controller = new AbortController();
     let timeout: number | undefined;
     const startedAt = performance.now();
@@ -308,14 +365,15 @@ export default function Playground() {
       const response = await fetch(testUrl, { signal: controller.signal, cache: 'no-store' });
       const body = await response.text();
       const elapsed = Math.round(performance.now() - startedAt);
-      const matches = mock?.type === 'mockResponse' && body.trim() === mock.body.trim();
+      const checksStatus = session.capabilities.interception.responseMock === 'synthetic';
+      const matches = mock && body === mock.body && (!checksStatus || response.status === mock.status);
       const summary = mock
         ? matches ? 'Mock verified' : 'Mock did not match'
         : response.ok ? 'Response received · check the changes in Inspector' : 'HTTP error';
       setResult({
         kind: mock ? matches ? 'verified' : 'error' : response.ok ? 'observed' : 'error',
         summary: summary + ` · ${response.status} · ${elapsed} ms`,
-        detail: (mock && !matches ? 'The response differs from the expected response. Check that the recipe rule is enabled, its group is on, and no other matching rule overrides it.\n\nReceived:\n' : '') + (body.slice(0, 2_000) || '(empty body)'),
+        detail: (mock && !matches ? `Expected ${checksStatus ? 'HTTP ' + mock.status + ' and ' : ''}the exact body shown. Check the matching rule in Inspector.\n\nReceived:\n` : '') + (body.slice(0, 2_000) || '(empty body)'),
       });
     } catch (error) {
       setResult({
@@ -333,15 +391,16 @@ export default function Playground() {
   const sessionRunning = status?.advancedMode === 'connected';
   const stepTitle = directActivation ? (readyToTest ? 'Example enabled' : draftCreated ? 'Enable this example' : 'Try this example') : !session ? 'Connect Wireflip to try this example' : !draftCreated ? 'Add and enable the rule' : requiresSession && !sessionRunning ? 'Start this tab’s session' : requiresSession ? 'Session running' : 'Test the rule';
   const stepHelp = directActivation ? (readyToTest ? 'Runs automatically on matching pages from this site' : 'Approve in Wireflip unless this site is trusted, then test the response here') : !session ? 'Install the extension and reconnect first' : !draftCreated ? 'First add and enable the recipe rule in Wireflip, then return to this tab' : requiresSession && !sessionRunning ? 'Enable the rule in Wireflip. Return here, click the Wireflip toolbar icon → Start tab session for this Playground tab' : 'The saved rule and its group must be enabled in Wireflip';
-  const displayBody = (body: string) => { try { return JSON.stringify(JSON.parse(body), null, 2); } catch { return body; } };
 
 
   return (
     <div className="flex flex-col gap-5" data-playground-version="3">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Playground</h1>
-        <p className="mt-1 text-sm text-neutral-600">Try an example and compare the response</p>
       </div>
+      <TimeoutDemo session={session} connecting={pending === 'connect'} />
+      <details className="group rounded-lg border border-neutral-200">
+        <summary className="focus-ring cursor-pointer px-4 py-3 text-sm font-semibold">More examples and rule editor</summary>
       <div className="grid overflow-hidden rounded-lg border border-neutral-200 bg-white lg:grid-cols-[200px_minmax(0,1fr)]">
         <aside className="border-b border-neutral-200 bg-neutral-50 p-3 lg:border-b-0 lg:border-r" aria-label="Examples">
           <label className="flex items-center gap-3 text-sm font-medium lg:hidden">
@@ -385,7 +444,7 @@ export default function Playground() {
               </button>}
             </div>
           </section>
-          {session?.capabilities.ruleManagement && draftCreated && status?.rule?.enabled ? <button className="button-secondary focus-ring mt-3" disabled={pending !== null} onClick={() => void disableExample()}>Disable example</button> : null}
+          {session?.capabilities.ruleManagement && ruleId && status?.rule?.id === ruleId && status.rule.enabled ? <button className="button-secondary focus-ring mt-3" disabled={pending !== null} onClick={() => void disableExample()}>Disable example</button> : null}
           {status?.rule?.error && directActivation ? <p role="alert" className="mt-3 text-sm text-red-700">{status.rule.error}</p> : null}
           {operationError ? <p role="alert" className="mt-3 text-sm text-red-700">{operationError}</p> : null}
           <section className="mt-5" aria-label="Request">
@@ -403,12 +462,12 @@ export default function Playground() {
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             <section className="min-w-0 overflow-hidden rounded-md border border-neutral-200" aria-label="Expected response">
               <h3 className="border-b border-neutral-200 px-3 py-2 text-xs font-medium">Expected response</h3>
-              <pre className="min-h-36 max-h-56 overflow-auto whitespace-pre-wrap break-words bg-neutral-50 p-3 font-mono text-xs leading-6 text-neutral-700">{mock?.type === 'mockResponse' ? displayBody(mock.body) : selected.id === 'block' || selected.id === 'failure' ? 'Request fails\nConfirm the matched rule in Inspector' : selected.id === 'delay' ? 'Response arrives after the configured delay\nConfirm timing and the matched rule in Inspector' : selected.id === 'responseHeaders' ? 'Inspect response headers for the configured changes' : selected.id === 'requestHeaders' ? 'Inspect request headers for the configured changes' : selected.id === 'cors' ? 'Your affected API becomes readable by this page\nThe demo service may already allow CORS' : 'The request reaches the configured redirect URL'}</pre>
+              <pre className="min-h-36 max-h-56 overflow-auto whitespace-pre-wrap break-words bg-neutral-50 p-3 font-mono text-xs leading-6 text-neutral-700">{mock?.type === 'mockResponse' ? mock.body : selected.id === 'block' || selected.id === 'failure' ? 'Request fails\nConfirm the matched rule in Inspector' : selected.id === 'delay' ? 'Response arrives after the configured delay\nConfirm timing and the matched rule in Inspector' : selected.id === 'responseHeaders' ? 'Inspect response headers for the configured changes' : selected.id === 'requestHeaders' ? 'Inspect request headers for the configured changes' : selected.id === 'cors' ? 'Your affected API becomes readable by this page\nThe demo service may already allow CORS' : 'The request reaches the configured redirect URL'}</pre>
             </section>
             <section className="min-w-0 overflow-hidden rounded-md border border-neutral-200" aria-label="Actual response" aria-live="polite" aria-busy={pending === 'request'}>
               <h3 className="border-b border-neutral-200 px-3 py-2 text-xs font-medium">Actual response</h3>
               <div className="min-h-36 bg-neutral-50 p-3">
-                {result ? <><p className={`flex items-center gap-2 text-xs font-medium ${result.kind === 'verified' ? 'text-emerald-700' : result.kind === 'error' ? 'text-red-700' : 'text-neutral-700'}`}>{result.kind === 'error' ? <WifiOff className="size-3.5 shrink-0" /> : <Check className="size-3.5 shrink-0" />}{result.summary}</p><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-6 text-neutral-700">{displayBody(result.detail)}</pre></> : <p className="py-2 text-xs text-neutral-500">{pending === 'request' ? 'Sending request…' : 'Run the request to see the response'}</p>}
+                {result ? <><p className={`flex items-center gap-2 text-xs font-medium ${result.kind === 'verified' ? 'text-emerald-700' : result.kind === 'error' ? 'text-red-700' : 'text-neutral-700'}`}>{result.kind === 'error' ? <WifiOff className="size-3.5 shrink-0" /> : <Check className="size-3.5 shrink-0" />}{result.summary}</p><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-6 text-neutral-700">{result.detail}</pre></> : <p className="py-2 text-xs text-neutral-500">{pending === 'request' ? 'Sending request…' : 'Run the request to see the response'}</p>}
               </div>
             </section>
           </div>
@@ -446,6 +505,7 @@ export default function Playground() {
           </details>
         </div>
       </div>
+      </details>
     </div>
   );
 }

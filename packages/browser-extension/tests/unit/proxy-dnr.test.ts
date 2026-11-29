@@ -32,10 +32,7 @@ describe('proxy DNR compiler', () => {
     const exact = rule({ match: { initiatorOrigins: ['*'], urlPattern: url, caseSensitive: true } });
     const [compiled] = compileProxyRules([exact]);
     expect(compiled.condition.isUrlFilterCaseSensitive).toBe(true);
-    const regex = new RegExp(compiled.condition.regexFilter!, compiled.condition.isUrlFilterCaseSensitive ? '' : 'i');
-    expect(regex.test(url)).toBe(true);
-    expect(regex.test(url.replace('/API/', '/api/'))).toBe(false);
-    expect(regex.test(url.replace('AbC', 'abc'))).toBe(false);
+    expect(compiled.condition.urlFilter).toBe(`|${url}|`);
     expect(compileProxyRules([rule()])[0].condition.isUrlFilterCaseSensitive).toBe(false);
     const sessions = new Map([[9, { origin: 'https://app.example.com', quickControls: EMPTY_QUICK_CONTROLS }]]);
     exact.match.initiatorOrigins = ['https://app.example.com'];
@@ -108,10 +105,11 @@ it('never turns malformed origin scopes into global rules', () => {
 });
 it('uses complete literal URLs instead of DNR substring filters', () => {
   const [compiled] = compileProxyRules([rule({ match: { initiatorOrigins: ['*'], urlPattern: 'https://api.example.com/users?x=1' } })]);
-  const regex = new RegExp(compiled.condition.regexFilter!);
-  expect(regex.test('https://api.example.com/users?x=1')).toBe(true);
-  expect(regex.test('https://api.example.com/users?x=10')).toBe(false);
-  expect(regex.test('https://other.example/?next=https://api.example.com/users?x=1')).toBe(false);
+  expect(compiled.condition.urlFilter).toBe('|https://api.example.com/users?x=1|');
+  for (const literal of ['a^b', 'x|y', 'x*y']) {
+    const [special] = compileProxyRules([rule({ match: { initiatorOrigins: ['*'], urlPattern: 'https://api.example.com/' + literal } })]);
+    expect(special.condition.regexFilter).toBeDefined();
+  }
 });
 it('cleans stale v1 and v2 dynamic rules when no saved rules remain', async () => {
   vi.mocked(browser.declarativeNetRequest.getDynamicRules).mockResolvedValueOnce([{ id: 7 }, { id: 1000001 }] as any);
@@ -120,6 +118,20 @@ it('cleans stale v1 and v2 dynamic rules when no saved rules remain', async () =
   await reconcileProxyDnrRules([]);
   expect(browser.declarativeNetRequest.updateDynamicRules).toHaveBeenLastCalledWith({ removeRuleIds: [7, 1000001] });
   expect(browser.declarativeNetRequest.updateSessionRules).toHaveBeenLastCalledWith({ removeRuleIds: [1000002], addRules: [] });
+});
+it('leaves unchanged native rules installed and removes only stale IDs', async () => {
+  const [installed] = compileProxyRules([rule()]);
+  vi.mocked(browser.declarativeNetRequest.updateSessionRules).mockClear();
+  for (const stale of [false, true]) {
+    vi.mocked(browser.tabs.query).mockResolvedValueOnce(tabs as browser.Tabs.Tab[]);
+    vi.mocked(browser.declarativeNetRequest.getSessionRules).mockResolvedValueOnce([
+      { action: installed.action, condition: installed.condition, priority: installed.priority, id: installed.id },
+      ...(stale ? [{ ...installed, id: 123 }] : []),
+    ]);
+    await reconcileProxyDnrRules([rule()]);
+    expect(browser.declarativeNetRequest.updateSessionRules).toHaveBeenCalledTimes(Number(stale));
+  }
+  expect(browser.declarativeNetRequest.updateSessionRules).toHaveBeenCalledWith({removeRuleIds: [123], addRules: []});
 });
 it('keeps compatibility CORS rules active only on the matching tabs', () => {
   const legacy = rule({ source: 'legacy-cors', legacyRuleId: 1, actions: [{ type: 'cors', allowCredentials: true, allowOrigin: 'initiator', allowMethods: ['GET'], allowHeaders: [] }] });

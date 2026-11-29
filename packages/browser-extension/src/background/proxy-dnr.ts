@@ -29,8 +29,11 @@ function createCondition(rule: IProxyRule, tabs: ScopedTab[]): chrome.declarativ
     catch { return []; }
   });
   if (!global && tabIds.length === 0) return null;
+  const pattern = rule.match.urlPattern;
+  // DNR's edge anchors preserve full-URL matching. Its metacharacters need the glob compiler.
+  const exact = /^https?:\/\//i.test(pattern) && /^[!-~]+$/.test(pattern) && !/[|^*]/.test(pattern);
   return {
-    ...(rule.match.urlPattern === '*' ? { urlFilter: '*' } : { regexFilter: globToRegex(rule.match.urlPattern) }),
+    ...(exact ? { urlFilter: `|${pattern}|` } : rule.match.urlPattern === '*' ? { urlFilter: '*' } : { regexFilter: globToRegex(rule.match.urlPattern) }),
     isUrlFilterCaseSensitive: rule.match.caseSensitive ?? false,
     ...(!global ? { tabIds } : {}),
     requestMethods: rule.match.methods?.length ? rule.match.methods.map((method) => method.toLowerCase()) as chrome.declarativeNetRequest.RequestMethod[] : undefined,
@@ -139,6 +142,13 @@ export async function setFirefoxCorsSession(tabId: number, session?: FirefoxCors
   }
 }
 
+// Browser APIs can return the same rule with its object fields in a different order.
+function ruleKey(rule: browser.DeclarativeNetRequest.Rule): string {
+  return JSON.stringify(rule, (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+    : value);
+}
+
 let reconcileQueue: Promise<unknown> = Promise.resolve();
 export function reconcileProxyDnrRules(rules?: IProxyRule[]): Promise<void> {
   const run = reconcileQueue.then(async () => {
@@ -146,12 +156,20 @@ export function reconcileProxyDnrRules(rules?: IProxyRule[]): Promise<void> {
       browser.declarativeNetRequest.getDynamicRules(), browser.declarativeNetRequest.getSessionRules(), browser.tabs.query({}),
     ]);
     const persistent = rules ?? installedPersistentRules;
-    const addRules = [...compileProxyRules(persistent, tabs), ...compileFirefoxSessionCors(persistent, tabs)];
+    const desired = [...compileProxyRules(persistent, tabs), ...compileFirefoxSessionCors(persistent, tabs)];
     // Clear persisted v1/v2 dynamic rules as well, including a previously deleted last CORS rule.
-    await browser.declarativeNetRequest.updateDynamicRules({ removeRuleIds: dynamic.map((rule) => rule.id) });
-    await browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: session.map((rule) => rule.id), addRules });
+    if (dynamic.length) await browser.declarativeNetRequest.updateDynamicRules({ removeRuleIds: dynamic.map(rule => rule.id) });
+    const existing = new Map(session.map(rule => [rule.id, ruleKey(rule)]));
+    const addRules = desired.filter(rule => {
+      if (existing.get(rule.id) !== ruleKey(rule)) return true;
+      existing.delete(rule.id);
+      return false;
+    });
+    if (existing.size || addRules.length) {
+      await browser.declarativeNetRequest.updateSessionRules({ removeRuleIds: [...existing.keys()], addRules });
+    }
     installedPersistentRules = persistent;
-    logger.info(`Reconciled ${addRules.length} tab-scoped browser rules.`);
+    logger.info(`Reconciled ${desired.length} tab-scoped browser rules.`);
   });
   reconcileQueue = run.catch(() => undefined);
   return run;

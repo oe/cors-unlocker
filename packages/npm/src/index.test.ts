@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { intercept } from './index';
+import { intercept, isEnabled } from './index';
 
 function mockBridge(handler: (request: any) => { data?: unknown; error?: unknown }) {
   return vi.spyOn(window, 'postMessage').mockImplementation((message: any) => {
@@ -140,4 +140,29 @@ it('advertises the native approval waiting contract on mutation requests', async
   const session = await intercept.connect();
   await session.disableCors();
   expect(bridge.mock.calls.at(-1)?.[0]).toMatchObject({ method: 'disableCors', approvalProtocol: 1 });
+});
+
+it('detects an installed extension when isAvailable is used as a callback', async () => {
+  mockBridge(() => ({ data: { origin: location.origin, capabilities: {} } }));
+  const { isAvailable } = intercept;
+  expect(await isAvailable()).toBe(true);
+});
+
+it('opens the Firefox listing directly', () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla Firefox/140.0');
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  intercept.openStorePage();
+  expect(open).toHaveBeenCalledWith('https://addons.mozilla.org/en-US/firefox/addon/cors-unlocker/', '_blank', 'noopener,noreferrer');
+});
+
+it('reads legacy CORS status with one handshake and propagates status failures', async () => {
+  const methods: string[] = [];
+  mockBridge(request => {
+    methods.push(request.method);
+    return request.method === 'connect'
+      ? { data: { origin: location.origin, capabilities: {} } }
+      : { error: { type: 'communication-failed', message: 'Connection lost' } };
+  });
+  await expect(isEnabled()).rejects.toMatchObject({ type: 'communication-failed' });
+  expect(methods).toEqual(['connect', 'getStatus']);
 });

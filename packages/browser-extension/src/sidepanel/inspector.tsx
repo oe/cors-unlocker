@@ -1,8 +1,8 @@
-import { needsProxy } from '@/common/quick-controls';
+import { hasActiveQuickControls, needsProxy } from '@/common/quick-controls';
 import { t, translateError, useLocale } from '@/common/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import browser from 'webextension-polyfill';
-import { CircleSlash2, Eraser, ExternalLink, Plus, Search } from 'lucide-react';
+import { CircleHelp, CircleSlash2, Eraser, ExternalLink, Plus, RotateCw, Search } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { BrandMark } from '@/components/brand-mark';
 import { Badge } from '@/components/ui/badge';
@@ -40,6 +40,14 @@ function verificationMessage(rule: IProxyRule, connected: boolean, entry: IReque
     : 'Request matched, but no changes were recorded. Check the request details.';
 }
 
+enum TourMatch { SeenBefore = 1, NewRequest, ClickedLink }
+interface TourAction { at: number; path: string }
+interface TourState { action?: TourAction; editing?: boolean; ruleId?: string; includeRepeated?: boolean }
+
+function inActionWindow(entry: IRequestLogEntry, action?: TourAction) {
+  return !!action && entry.startedAt >= action.at && entry.startedAt <= action.at + 5_000;
+}
+
 export function Inspector() {
   useLocale();
   const requestedTabId = useMemo(() => {
@@ -55,6 +63,8 @@ export function Inspector() {
   const [draft, setDraft] = useState<RuleDraft | null>(null);
   const [verification, setVerification] = useState<{ ruleId: string; since: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tour, setTour] = useState<TourState | null>(null);
+  const tourTrigger = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState('requests');
   const siteRules = rules.filter((rule) => ruleAppliesToOrigin(rule, origin));
   const [search, setSearch] = useState('');
@@ -71,7 +81,7 @@ export function Inspector() {
       : await browser.tabs.get(requestedTabId).catch(() => undefined);
     if (version !== syncVersion.current) return;
     if (typeof tab?.id !== 'number' || !tab.url) {
-      setTabId(null); setRules([]); setSelectedId(null); setDraft(null); setVerification(null);
+      setTabId(null); setTour(null); setRules([]); setSelectedId(null); setDraft(null); setVerification(null);
       setOrigin('');
       setStatus(null);
       setEntries([]);
@@ -82,7 +92,7 @@ export function Inspector() {
     try {
       url = new URL(tab.url);
     } catch {
-      setTabId(null); setRules([]); setSelectedId(null); setDraft(null); setVerification(null);
+      setTabId(null); setTour(null); setRules([]); setSelectedId(null); setDraft(null); setVerification(null);
       setOrigin('');
       setStatus(null);
       setEntries([]);
@@ -90,14 +100,14 @@ export function Inspector() {
       return;
     }
     if (!isSupportedProtocol(url.protocol)) {
-      setTabId(null); setRules([]); setSelectedId(null); setDraft(null); setVerification(null);
+      setTabId(null); setTour(null); setRules([]); setSelectedId(null); setDraft(null); setVerification(null);
       setOrigin('');
       setStatus(null);
       setEntries([]);
       setTargetError(`${url.protocol} pages cannot be inspected. Select an HTTP or HTTPS tab.`);
       return;
     }
-    if (target.current !== `${tab.id}:${url.origin}`) { setSelectedId(null); setDraft(null); setEntries([]); setRules([]); setMessage(null); setVerification(null); }
+    if (target.current !== `${tab.id}:${url.origin}`) { setTour(null); setSelectedId(null); setDraft(null); setEntries([]); setRules([]); setMessage(null); setVerification(null); }
     target.current = `${tab.id}:${url.origin}`;
     setTabId(tab.id);
     setOrigin(url.origin);
@@ -168,8 +178,91 @@ export function Inspector() {
   }, [entries, search]);
   const selected = filtered.find((entry) => entry.id === selectedId);
   const savedRule = rules.find((rule) => rule.id === verification?.ruleId);
-  const verifiedRequest = verification && entries.find((entry) => entry.startedAt >= verification.since && entry.matchedRuleIds.includes(verification.ruleId));
-  const hasNewRequests = !!verification && entries.some((entry) => entry.startedAt >= verification.since);
+  const tourRule = verification && tour?.ruleId === verification.ruleId ? verification : null;
+  const afterVerification = (entry: IRequestLogEntry) => verification && entry.startedAt >= verification.since
+    && (!tourRule || inActionWindow(entry, tour?.action));
+  const verifiedRequest = verification && entries.find(entry => afterVerification(entry) && entry.matchedRuleIds.includes(verification.ruleId));
+  const hasNewRequests = !!verification && entries.some(afterVerification);
+  const candidates = useMemo(() => {
+    const result = new Map<string, TourMatch>();
+    const action = tour?.action;
+    if (!action || tour?.ruleId) return result;
+    const api = entries.filter(entry => ['Fetch', 'XHR'].includes(entry.resourceType));
+    const key = (entry: IRequestLogEntry) => entry.method + ' ' + entry.url.split('?')[0];
+    const previous = new Set(api.filter(entry => entry.startedAt < action.at).map(key));
+    for (const entry of api) {
+      if (!inActionWindow(entry, action)) continue;
+      const url = new URL(entry.url);
+      const linked = action.path.length > 1 && url.origin === origin && url.pathname.endsWith(action.path);
+      result.set(entry.id, linked ? TourMatch.ClickedLink : previous.has(key(entry)) ? TourMatch.SeenBefore : TourMatch.NewRequest);
+    }
+    return result;
+  }, [entries, tour?.action, tour?.ruleId, origin]);
+  const bestMatch = Math.max(0, ...candidates.values());
+  const isTourRequest = (entry: IRequestLogEntry) => (candidates.get(entry.id) ?? 0) >= (tour?.includeRepeated ? TourMatch.SeenBefore : TourMatch.NewRequest);
+  const delayApplied = tourRule && entries.some(entry => inActionWindow(entry, tour?.action)
+    && entry.matchedRuleIds.includes(tourRule.ruleId) && entry.changes?.some(change => change.label === 'Delay'));
+  const step = !tour ? 0 : delayApplied ? 7 : !status?.recording ? 1 : tourRule ? 6
+    : draft && tour.editing ? 5 : selected && isTourRequest(selected) ? 4 : entries.some(isTourRequest) ? 3 : 2;
+  const visibleEntries = step === 3 ? filtered.filter(entry => candidates.has(entry.id))
+    .sort((a, b) => candidates.get(b.id)! - candidates.get(a.id)! || a.startedAt - b.startedAt) : filtered;
+  useEffect(() => {
+    if ((step !== 2 && step !== 6) || tabId === null) return;
+    let port: browser.Runtime.Port;
+    const connect = () => {
+      port?.disconnect();
+      port = browser.tabs.connect(tabId, { name: 'wireflip:tour-action', frameId: 0 });
+      port.onMessage.addListener((action: TourAction) => {
+        if (typeof action?.at === 'number' && typeof action.path === 'string') {
+          setTour(current => current && { ...current, action, includeRepeated: false });
+        }
+      });
+      port.onDisconnect.addListener(() => { void browser.runtime.lastError; });
+    };
+    const onUpdated = (id: number, change: browser.Tabs.OnUpdatedChangeInfoType) => {
+      if (id === tabId && change.status === 'complete') connect();
+    };
+    connect();
+    browser.tabs.onUpdated.addListener(onUpdated);
+    return () => { browser.tabs.onUpdated.removeListener(onUpdated); port.disconnect(); };
+  }, [step, tabId]);
+  const closeTour = () => {
+    setTour(null);
+    tourTrigger.current?.focus();
+  };
+  useEffect(() => {
+    if (!step || draft) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setTour(null); tourTrigger.current?.focus(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [step, draft]);
+  useEffect(() => {
+    if (step === 4 || step === 5) document.querySelector('[data-tour-target="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [step]);
+
+  const instructions = [
+    '', 'Start recording requests',
+    'Go back to the page and try an action, such as searching. Or reload the page. New requests will appear here.',
+    'Choose the request for your action. A matching link is listed first.',
+    'Choose Delay for this request.',
+    'Set a delay in milliseconds, then save the rule.',
+    'Repeat the same action on the page to test the delay.',
+    'Delay applied. Disable this rule to restore the request.',
+  ];
+  const coach = step > 0 && <aside aria-label={t('Quick tour')} className="flex flex-wrap items-start gap-2 rounded-md border border-blue-400 bg-background px-2 py-1.5 text-xs shadow-sm">
+    <p aria-live="polite" className="min-w-28 flex-1"><strong>{Math.min(step, 6)}/6</strong> · {t(instructions[step])}</p>
+    {step === 2 && candidates.size > 0 && <Button size="xs" variant="outline" onClick={() => setTour(current => current && { ...current, includeRepeated: true })}>{t('Show repeated requests')}</Button>}
+    {(step === 2 || step === 3 || step === 6) && tabId !== null && <Button size="xs" variant="outline" data-tour-target={step !== 3} onClick={async () => {
+      try {
+        if (step === 3) { setSelectedId(null); setSearch(''); setTour(current => current && { ...current, action: undefined, includeRepeated: false }); }
+        const tab = await browser.tabs.update(tabId, { active: true });
+        if (tab.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true });
+      } catch (error) { setMessage(String(error)); }
+    }}>{t(step === 3 ? 'Try another action' : 'Back to page')}</Button>}
+    <Button size="xs" variant="ghost" onClick={closeTour}>{t('End tour')}</Button>
+  </aside>;
   const showRequest = (id: string) => {
     setView('requests'); setSearch(''); setSelectedId(id);
     requestAnimationFrame(() => requestDetail.current?.scrollIntoView?.({ block: 'start' }));
@@ -199,17 +292,34 @@ export function Inspector() {
     finally { setBusy(false); }
   };
 
+  const reloadPage = async () => {
+    if (tabId === null || !status?.recording) return;
+    setBusy(true);
+    try {
+      if (step === 2 || step === 6) setTour(current => current && { ...current, action: { at: Date.now(), path: '' } });
+      await browser.tabs.reload(tabId);
+    }
+    catch (error) { setMessage(String(error)); }
+    finally { setBusy(false); }
+  };
+
   const clear = async () => {
     if (tabId === null) return;
     await browser.runtime.sendMessage({ type: 'clearAdvancedProxyLog', payload: { tabId } });
     setEntries([]);
+    setSearch('');
     setSelectedId(null);
   };
 
   const createRule = (entry: IRequestLogEntry, template = 'responseHeaders') => {
+    if (tour) {
+      if (step === 4 && template === 'delay') setTour({ ...tour, editing: true });
+      else setTour(null);
+    }
     setDraft({ ...EMPTY_DRAFT, capturedRequest: entry.url, name: `${t(template === 'mock' ? 'Mock response' : template === 'delay' ? 'Delay' : template === 'failure' ? 'Network failure' : template === 'block' ? 'Block request' : 'Set response headers')} · ${new URL(entry.url).pathname}`,
       origins: origin, urlPattern: entry.url, methods: entry.method,
-      resourceTypes: [entry.resourceType], actions: JSON.stringify(ACTION_TEMPLATES[template], null, 2) });
+      // Chrome can report the same fetch as XHR once interception starts.
+      resourceTypes: __TARGET__ === 'chrome' && entry.resourceType === 'Fetch' ? ['Fetch', 'XHR'] : [entry.resourceType], actions: JSON.stringify(ACTION_TEMPLATES[template], null, 2) });
   };
   const toggleRule = async (rule: IProxyRule, enabled: boolean) => {
     setBusy(true);
@@ -217,12 +327,13 @@ export function Inspector() {
       const result = await browser.runtime.sendMessage({ type: 'saveProxyRule', payload: { rule: { id: rule.id, enabled } } });
       if (!result?.success) throw new Error(result?.error || 'Unable to update rule.');
       await sync();
+      if (!enabled && tour?.ruleId === rule.id) setTour(null);
     } catch (error) { setMessage(String(error)); } finally { setBusy(false); }
   };
 
   return (
-    <main className="flex min-h-screen flex-col gap-3 bg-background p-3 text-foreground">
-      <header className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-background py-1">
+    <main className="flex min-h-screen flex-col gap-1.5 bg-background p-2 text-foreground">
+      <header className="sticky top-0 z-10 flex items-center justify-between gap-1.5 bg-background">
         <div className="flex min-w-0 items-center gap-2">
           <BrandMark />
           <div className="min-w-0">
@@ -230,17 +341,28 @@ export function Inspector() {
             <p className="truncate text-xs text-muted-foreground">{origin || t("No supported tab")}</p>
           </div>
         </div>
-        <Button size="sm" variant={status?.recording ? 'outline' : 'default'}
+        <Button data-tour-target={step === 1} size="sm" variant={status?.recording ? 'outline' : 'default'}
           disabled={busy || tabId === null || status?.phase === 'connecting'}
           onClick={() => void toggle(!status?.recording)}
-        >{t(status?.phase === 'connecting' ? 'Connecting…' : status?.recording ? 'Stop recording' : 'Start recording')}</Button>
+        >{t(status?.phase === 'connecting' ? 'Connecting…' : status?.recording ? 'Stop recording requests' : 'Start recording requests')}</Button>
       </header>
 
-      <div className="rounded-lg border bg-muted/20 p-2.5 text-xs">
-        <p className="font-medium"><span>{t(status?.phase === 'connected' ? (status.recording ? 'Recording requests' : 'Saved rules active') : 'Not recording requests')}</span></p>
-        <p className="mt-1 text-muted-foreground">{t('{count} persistent rules enabled', { count: siteRules.filter((rule) => isRuleEnabled(rule, profiles)).length })}</p>
-        <p className="mt-1 text-muted-foreground">{t('Stopping recording clears temporary changes. Saved rules keep running.')}</p>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0 text-xs text-muted-foreground">
+        <span>{t(status?.recording ? 'Recording requests' : 'Not recording requests')}</span>
+        {siteRules.length > 0 && <span>{t('{count} persistent rules enabled', { count: siteRules.filter(rule => isRuleEnabled(rule, profiles)).length })}</span>}
+        <Button ref={tourTrigger} size="xs" variant="ghost" className="ml-auto" disabled={tabId === null} aria-pressed={!!tour} onClick={() => {
+          if (tour) { closeTour(); return; }
+          setView('requests'); setSearch(''); setSelectedId(null);
+          setTour({});
+        }}><CircleHelp />{t('Quick tour')}</Button>
       </div>
+      {step !== 5 && coach}
+      {step === 1 && <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">{t('About request capture')}</summary>
+        <p>{t('Start recording to inspect this tab’s traffic. Saved rules work without recording.')}</p>
+        <p>{t(__TARGET__ === 'chrome' ? 'Chrome may show its debugging indicator on matching pages. You can disable this rule in Wireflip at any time.' : 'Firefox CORS: response headers only.')}</p>
+      </details>}
+      {status?.recording && status.quickControls && hasActiveQuickControls(status.quickControls) && <p className="text-xs text-muted-foreground">{t('Stopping recording clears temporary changes. Saved rules keep running.')}</p>}
 
       {targetError || status?.phase === 'error' ? (
         <Alert>
@@ -256,71 +378,80 @@ export function Inspector() {
         <p>{t(ruleGroup(savedRule.id, profiles)?.enabled === false ? 'Group paused. This rule will not apply until the group is enabled.' : verificationMessage(savedRule, status?.phase === 'connected', verifiedRequest, hasNewRequests))}</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {verifiedRequest ? <Button size="sm" variant="outline" onClick={() => showRequest(verifiedRequest.id)}>{t('View request')}</Button> : null}
-          {savedRule.enabled ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleRule(savedRule, false)}>{t('Disable this rule')}</Button> : null}
+          {savedRule.enabled ? <Button data-tour-target={step === 7} size="sm" variant="outline" disabled={busy} onClick={() => void toggleRule(savedRule, false)}>{t('Disable this rule')}</Button> : null}
           {savedRule.enabled && hasNewRequests && !verifiedRequest?.changes?.length ? <Button size="sm" variant="outline" disabled={busy} onClick={() => setDraft(draftFromRule(savedRule, profiles))}>{t('Edit proxy rule')}</Button> : null}
-          <Button size="sm" variant="ghost" onClick={() => setVerification(null)}>{t('Dismiss')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setVerification(null); if (tourRule) setTour(null); }}>{t('Dismiss')}</Button>
         </div>
       </AlertDescription></Alert> : null}
       {message ? <Alert><AlertDescription>{translateError(message)}</AlertDescription></Alert> : null}
 
-      <Tabs value={view} onValueChange={setView}>
+      <Tabs className="gap-1.5" value={view} onValueChange={value => { setView(value); if (value !== 'requests') setTour(null); }}>
       <TabsList className="w-full"><TabsTrigger value="requests">{t('Requests')} ({entries.length})</TabsTrigger><TabsTrigger value="rules">{t('Rules')} ({siteRules.length})</TabsTrigger></TabsList>
-      <TabsContent value="requests" className="flex flex-col gap-3">
-      {status?.phase !== 'connected' && tabId !== null ? <p className="text-xs text-muted-foreground">{t(__TARGET__ === 'chrome' ? 'Chrome may show its debugging indicator on matching pages. You can disable this rule in Wireflip at any time.' : 'Firefox CORS: response headers only.')}</p> : null}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label={t("Filter URL, method, status")} className="pl-8" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Filter URL, method, status")} />
-        </div>
-        <Button size="icon" variant="outline" disabled={!entries.length || busy} onClick={() => void clear().catch((error) => setMessage(String(error)))} aria-label={t("Clear requests")}><Eraser /></Button>
-      </div>
+      <TabsContent value="requests" className="flex flex-col gap-1.5">
+      {(status?.recording || entries.length > 0 || search) && <div className="flex flex-wrap items-center gap-1">
+        {status?.recording && tabId !== null && <Button size={entries.length ? 'icon-sm' : 'sm'} variant="outline" aria-label={t('Reload this page')} title={t('Reload this page')} disabled={busy} onClick={() => void reloadPage()}><RotateCw />{!entries.length && t('Reload this page')}</Button>}
+        {(entries.length > 0 || search) && <>
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input aria-label={t("Filter URL, method, status")} className="h-8 pl-7" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Filter URL, method, status")} />
+          </div>
+          <Button size="icon-sm" variant="outline" disabled={!entries.length || busy} onClick={() => void clear().catch((error) => setMessage(String(error)))} aria-label={t("Clear requests")} title={t("Clear requests")}><Eraser /></Button>
+        </>}
+      </div>}
+      {!tour && !selected && filtered.length > 0 && <p className="text-xs text-muted-foreground">{t("Select a request to mock its response or change its behavior.")}</p>}
 
-      <ScrollArea className={selected ? 'h-40 rounded-lg border' : 'h-[clamp(16rem,45vh,28rem)] rounded-lg border'} aria-label={t('Recent activity')}>
-        {filtered.length > 0 ? (
-          <div key="activity-rows" className="flex flex-col gap-1 p-2">
-            {filtered.map((entry) => (
-              <button key={entry.id} aria-pressed={selectedId === entry.id} className="flex items-center gap-2 rounded-md p-2.5 text-left hover:bg-muted aria-pressed:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setSelectedId(entry.id)}>
+      <ScrollArea className={selected ? 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-32' : 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-[45vh]'} aria-label={t('Recent activity')}>
+        {visibleEntries.length > 0 ? (
+          <div key="activity-rows" className="flex flex-col p-1">
+            {visibleEntries.map((entry) => {
+              const address = /^https?:\/\/([^/]+)(.*)$/i.exec(entry.url);
+              const path = address ? address[2] || '/' : entry.url;
+              return (
+              <button key={entry.id} data-tour-target={step === 3 && candidates.get(entry.id) === bestMatch} aria-label={`${entry.method} ${entry.url} · ${entry.status || t(entry.outcome)}`} aria-pressed={selectedId === entry.id} className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-muted aria-pressed:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => {
+                if (step === 3 && candidates.get(entry.id) === TourMatch.SeenBefore) setTour(current => current && { ...current, includeRepeated: true });
+                setSelectedId(entry.id);
+              }}>
                 <Badge variant="secondary">{entry.method}</Badge>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium" title={entry.url}>{entry.url}</p>
-                  <p className="text-xs text-muted-foreground">{entry.resourceType} · {entry.duration ?? 0} ms{entry.changes?.length ? ` · ${t('Modified')}` : ''}</p>
+                  <p className="truncate text-xs font-medium" title={entry.url}>{step === 3 ? path.replace(/[a-f0-9]{24,}/gi, value => value.slice(0, 6) + '…' + value.slice(-4)) : path}</p>
+                  {step === 3 && candidates.get(entry.id) !== TourMatch.NewRequest && <p className="text-xs font-medium">{t(candidates.get(entry.id) === TourMatch.ClickedLink ? 'Matches the link you clicked' : 'Also seen before your action')}</p>}
+                  <p className="truncate text-xs text-muted-foreground">{address && address[1] + ' · '}{entry.resourceType} · {entry.duration ?? 0} ms{entry.changes?.length ? ` · ${t('Modified')}` : ''}</p>
                 </div>
                 <Badge variant={statusVariant(entry)}>{entry.status || t(entry.outcome)}</Badge>
               </button>
-            ))}
+              );
+            })}
           </div>
         ) : (
-          <div key="activity-empty" role="status" className="flex min-h-[12rem] flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
+          <div key="activity-empty" role="status" className="flex flex-col items-start gap-1 p-2 text-left text-sm text-muted-foreground">
             <p>{t(entries.length > 0 ? 'No requests match this filter.' : 'No activity recorded yet.')}</p>
             {entries.length > 0 ? (
               <Button size="sm" variant="ghost" onClick={() => setSearch('')}>{t('Clear filter')}</Button>
             ) : (
-              <p className="text-xs leading-relaxed">{t(status?.phase === 'connected'
-                ? (status.captureEnabled === false ? 'Start recording requests' : 'Trigger a request on the page to see it here.')
-                : 'Start recording to include all requests from this tab.')}</p>
+              <p className="text-xs leading-4">{t(status?.recording
+                ? 'Go back to the page and try an action, such as searching. Or reload the page. New requests will appear here.'
+                : 'See which requests this page sends when you use it.')}</p>
             )}
-            {entries.length === 0 ? <ol className="mt-2 space-y-2 text-left text-xs"><li>1. {t('Start recording')}</li><li>2. {t('Repeat an action on your page, then select its request here.')}</li><li>3. {t('Choose a change, save it, and repeat the action to verify.')}</li></ol> : null}
           </div>
         )}
       </ScrollArea>
-      <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t('About request capture')}</summary><p className="mt-2">{t('Start recording to inspect this tab’s traffic. Saved rules work without recording.')}</p><p className="mt-2">{t(__TARGET__ === 'chrome' ? 'Chrome may show its debugging indicator on matching pages. You can disable this rule in Wireflip at any time.' : 'Firefox CORS: response headers only.')}</p></details>
 
-      {!selected && filtered.length > 0 ? <p className="text-xs text-muted-foreground">{t("Select a request to mock its response or change its behavior.")}</p> : null}
+
       {selected ? (
         <div ref={requestDetail} className="scroll-mt-16">
-        <Card size="sm">
+        <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(2)]">
           <CardHeader>
             <CardTitle className="break-all text-xs">{selected.method} {selected.url}</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex flex-wrap gap-2">
+          <CardContent className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap gap-1">
               <Button size="sm" onClick={() => createRule(selected, 'mock')}>{__TARGET__ === 'firefox' ? t("Replace body") : t("Mock")}</Button>
-              <Button size="sm" variant="outline" onClick={() => createRule(selected, 'delay')}>{t("Delay")}</Button>
+              <Button data-tour-target={step === 4} size="sm" variant="outline" onClick={() => createRule(selected, 'delay')}>{t("Delay")}</Button>
               <Button size="sm" variant="outline" onClick={() => createRule(selected, 'failure')}>{t("Network failure")}</Button>
               <Button size="sm" variant="outline" onClick={() => createRule(selected, 'block')}>{t("Block")}</Button>
               <Button size="sm" variant="outline" onClick={() => createRule(selected)}>{t("Headers")}</Button>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1">
               <Badge variant="outline">{selected.resourceType}</Badge>
               <Badge variant="outline">{t(selected.outcome)}</Badge>
               {(selected.matchedRules || selected.matchedRuleIds.map((id) => ({ id, name: id }))).map((rule) => <Badge key={rule.id} variant="secondary">{rule.name}</Badge>)}
@@ -366,10 +497,10 @@ export function Inspector() {
       ) : null}
       </TabsContent>
       <TabsContent value="rules">
-      <section aria-label={t("Rules for this site")} className="flex flex-col gap-2 border-t pt-3">
-      <Card size="sm" className="mt-3">
-        <CardHeader><CardTitle>{t("Rules for this site")}</CardTitle><Button size="sm" variant="outline" onClick={() => browser.runtime.openOptionsPage()}>{t('Manage rules')}<ExternalLink /></Button></CardHeader>
-        <CardContent className="flex flex-col gap-3">
+      <section aria-label={t("Rules for this site")} className="min-w-0">
+      <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(2)]">
+        <CardHeader className="flex flex-wrap items-center justify-between gap-1"><CardTitle>{t("Rules for this site")}</CardTitle><Button size="sm" variant="outline" onClick={() => browser.runtime.openOptionsPage()}>{t('Manage rules')}<ExternalLink /></Button></CardHeader>
+        <CardContent className="flex flex-col gap-1.5">
           <RuleGroupControls profiles={profiles} rules={siteRules} busy={busy} toggle={(profile, enabled) => {
             setBusy(true); setMessage(null);
             void browser.runtime.sendMessage({ type: 'proxyStateOperation', payload: { kind: 'updateGroup', id: profile.id, enabled } })
@@ -378,9 +509,9 @@ export function Inspector() {
           }} />
           <Button variant="outline" disabled={tabId === null} onClick={() => setDraft({ ...EMPTY_DRAFT, origins: origin })}><Plus data-icon="inline-start" />{t("New rule for this site")}</Button>
           {!siteRules.length ? <><p className="text-sm text-muted-foreground">{t("No rules for this site yet.")}</p><Button variant="outline" onClick={() => setView('requests')}>{t('Start from a request')}</Button></> : null}
-          {siteRules.map((rule) => <section key={rule.id} aria-label={rule.name} className="flex flex-col gap-2 rounded-lg border p-2">
+          {siteRules.map((rule) => <section key={rule.id} aria-label={rule.name} className="flex flex-col gap-1 rounded-lg border p-1.5">
             <div className="flex items-center justify-between gap-2">
-              <Button variant="ghost" className="min-w-0 justify-start" onClick={() => setDraft(draftFromRule(rule, profiles))}><span className="truncate">{rule.name}</span></Button>
+              <Button size="sm" variant="ghost" className="min-w-0 justify-start" onClick={() => setDraft(draftFromRule(rule, profiles))}><span className="truncate">{rule.name}</span></Button>
               <Switch checked={rule.enabled} disabled={busy || ruleGroup(rule.id, profiles)?.enabled === false} aria-label={t('Enable {name}', { name: rule.name })} onCheckedChange={(enabled) => void toggleRule(rule, enabled)} />
             </div>
             <p className="break-all text-xs text-muted-foreground">{rule.match.methods?.join(', ') || t("All methods")} · {rule.match.urlPattern}</p>
@@ -394,7 +525,10 @@ export function Inspector() {
       </section>
       </TabsContent>
       </Tabs>
-      <RuleDialog profiles={profiles} key={draft?.id || (draft ? 'new' : 'closed')} draft={draft} onOpenChange={(open) => { if (!open) setDraft(null); }} onSaved={async (rule) => { if (rule) setVerification({ ruleId: rule.id, since: Date.now() }); setView('requests'); setMessage(null); await sync(); }} />
+      <RuleDialog guide={step === 5 ? coach : undefined} profiles={profiles} key={draft?.id || (draft ? 'new' : 'closed')} draft={draft} onOpenChange={(open) => { if (!open) setDraft(null); }} onSaved={async (rule) => { if (rule) {
+        setVerification({ ruleId: rule.id, since: Date.now() });
+        if (tour?.editing) setTour(rule.enabled && rule.actions.some(action => action.type === 'delay' && action.milliseconds > 0) ? { ruleId: rule.id } : null);
+      } setView('requests'); setMessage(null); await sync(); }} />
     </main>
   );
 }

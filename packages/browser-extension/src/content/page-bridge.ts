@@ -22,6 +22,21 @@ const noteActivation = (event: Event) => { if (event.isTrusted) activationDeadli
 window.addEventListener('click', noteActivation, true);
 window.addEventListener('keydown', noteActivation, true);
 
+// Only the inspector opens this port, and only while waiting for a tour action.
+browser.runtime.onConnect.addListener(port => {
+  if (port.name !== 'wireflip:tour-action' || port.sender?.id !== browser.runtime.id) return;
+  const note = (event: Event) => {
+    if (!event.isTrusted || (event instanceof KeyboardEvent && event.key !== 'Enter')) return;
+    const link = event.type === 'click' && event.target instanceof Element ? event.target.closest('a[href]') : null;
+    port.postMessage({ at: Date.now(), path: link instanceof HTMLAnchorElement && link.origin === location.origin ? link.pathname : '' });
+  };
+  const controller = new AbortController();
+  for (const name of ['click', 'input', 'keydown']) {
+    window.addEventListener(name, note, { capture: true, signal: controller.signal });
+  }
+  port.onDisconnect.addListener(() => controller.abort());
+});
+
 interface PageRequest {
   type: typeof REQUEST_TYPE;
   clientId: string;

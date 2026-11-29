@@ -100,7 +100,7 @@ enableCorsButton.addEventListener('click', async () => {
 
 A connected SDK session means the website can communicate with the extension. Approved enabled rules run automatically on matching pages without starting request recording. Saved changes persist across refreshes and revisits and may affect other tabs from the same origin.
 
-The `requestRule` and rule management APIs require extension 2.1 and SDK 2.1.0. Firefox 2.1.0 is public; Chrome 2.1.0 is awaiting review. SDK 2.1.0 is available on npm. Check capabilities before using them. `enableRule` and `disableRule` return `{ id, enabled, ready, error? }`; a paused group or browser execution error can leave an enabled rule unready. Show progress, cancellation and errors in your application. SDK calls do not create a website toast automatically.
+The `requestRule` and rule management APIs require extension 2.1 or later and SDK 2.1.0 or later. Check capabilities before using them. `enableRule` and `disableRule` return `{ id, enabled, ready, error? }`; a paused group or browser execution error can leave an enabled rule unready. Show progress, cancellation and errors in your application. SDK calls do not create a website toast automatically.
 
 ```ts
 // Connect before the click. An untrusted site needs a fresh gesture for each mutation.
@@ -130,5 +130,3 @@ Wireflip 2.1 asks for approval in an extension window unless the user has manual
 With the updated extension, sites using `wireflip@0.2.0` can keep calling `requestCors()` from a user click. Its confirmation expires after 50 seconds, within the SDK’s 60-second timeout. Draft creation that requires confirmation still needs SDK 2.1.0 because the old client waits only five seconds.
 
 Users can approve enabling their site's existing CORS setting in place, including settings saved manually or with an older extension. A click can turn it off directly. The rule keeps its identity, group and ownership. General rule editing and deletion still require website ownership.
-
-Coordinated release: the Chrome extension, Firefox extension and npm SDK share version 2.1.0 and one release announcement. Submit both store updates and coordinate npm publication in the same release window; store review and propagation can finish at different times. Announce general availability once all three channels are available. Basic SDK CORS/draft APIs remain compatible with extension 2.0; capability-check newer APIs during rollout. Firefox 2.1.0 is available; Chrome 2.1.0 is awaiting review. Check the migration guide for current channel availability.

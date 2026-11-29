@@ -1,6 +1,14 @@
 # Changelog
 
-## 2.1.0 — release candidate
+## 2.2.0 — release candidate
+
+- Follow the Inspector tour to record a page action, identify its request among background traffic, apply a delay and verify the result.
+- Try an API timeout and restore the response directly in the Playground. With Wireflip installed, repeat the exercise using a real, site-scoped rule.
+- Export and review reusable request scenarios and rule groups before enabling them.
+- Chrome uses passive network events for recording alone and activates interception when traffic needs modification. Header-only rules continue to use native browser rules.
+- Keep existing SDK entry points and rule storage compatible, improve Firefox store discovery and support calling the SDK availability check as a standalone function.
+
+## 2.1.0
 
 Chrome, Firefox and the npm SDK share version 2.1.0 in this coordinated release. See [release notes](release/2.1.0-notes.md) for rollout and upgrade details. Publication is verified separately for each channel.
 

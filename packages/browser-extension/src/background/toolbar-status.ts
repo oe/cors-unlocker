@@ -4,11 +4,11 @@ import { LANGUAGES, LANGUAGE_KEY, resolveLocale, type Locale } from '@/common/lo
 import { logger } from '@/common/logger';
 import type { IAdvancedProxyStatus } from './advanced-proxy';
 import { countTabBrowserRules, TOOLBAR_COLORS, toolbarPresentation, type ToolbarPresentation } from './toolbar-state';
-import { APP_STATE_KEY, isProxyAppState } from '@/common/proxy-state';
+import { APP_STATE_KEY, isProxyAppState, type IProxyAppState } from '@/common/proxy-state';
 import { summarizeTabRules } from '@/common/tab-rule-summary';
 
-function tabSummary(url: string | undefined, state: unknown) {
-  if (!isProxyAppState(state)) return undefined;
+function tabSummary(url: string | undefined, state: IProxyAppState | undefined) {
+  if (!state) return undefined;
   try { return summarizeTabRules(state, new URL(url || '').origin); }
   catch { return undefined; }
 }
@@ -49,7 +49,8 @@ async function snapshot() {
   const preference = stored[LANGUAGE_KEY];
   const locale: Locale = typeof preference === 'string' && Object.hasOwn(LANGUAGES, preference)
     ? preference as Locale : resolveLocale(browser.i18n.getUILanguage());
-  return { locale, rules, state: stored[APP_STATE_KEY] };
+  const state = stored[APP_STATE_KEY];
+  return { locale, rules, state: isProxyAppState(state) ? state : undefined };
 }
 
 export function initializeToolbarStatus(reader: (tabId: number) => IAdvancedProxyStatus) {

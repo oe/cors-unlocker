@@ -36,11 +36,11 @@ Not arbitrary JavaScript. Wireflip accepts validated JSON action scripts. This k
 
 ## What can a website do through the npm SDK?
 
-It can detect the extension, read its own origin’s status, create disabled drafts and open the workspace. Wireflip 2.1 also supports approved creation and management of a site’s own rules. Website changes need extension-owned approval unless the user manually trusts that exact origin in the popup; credential access still needs confirmation. A site cannot manage manual, unowned or other-origin rules or start recording through the SDK. Capability-check new APIs during rollout.
+It can detect the extension, read its own origin’s status, create disabled drafts and open the workspace. Wireflip 2.1 also supports approved creation and management of a site’s own rules. Website changes need extension-owned approval unless the user manually trusts that exact origin in the popup; credential access still needs confirmation. Rule editing and deletion are limited to rules the site owns. The SDK can also request activation of the site’s existing CORS setting or turn it off. Recording is controlled in the extension. Capability-check new APIs during rollout.
 
 ## Which npm package should I install?
 
-Use `wireflip` and import `{ intercept }`. SDK 2.1.0 is available on npm for the new website-authorization flow. Basic CORS and draft APIs support extension 2.0, while new rule-control APIs require extension 2.1 and capability checks. Firefox 2.1.0 is public; Chrome 2.1.0 is awaiting review. The old hostname and SDK bridge are retained, and migration is optional. See the [migration guide](/migration/) for upgrade steps.
+Use `wireflip` and import `{ intercept }`. Use SDK 2.1.0 or later for website authorization. Basic CORS and draft APIs support extension 2.0, while new rule-control APIs require extension 2.1 and capability checks. The old hostname and SDK bridge are retained, and migration is optional. See the [migration guide](/migration/) for upgrade steps.
 
 ## Is Firefox supported?
 

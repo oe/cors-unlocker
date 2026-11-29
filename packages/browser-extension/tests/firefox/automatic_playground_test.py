@@ -12,13 +12,35 @@ class AutomaticPlaygroundTests(playground.PlaygroundTests):
         try:
             self.command('POST', '/element/' + element['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
         except AssertionError as error:
-            if label != 'Enable rule' or not any(value in str(error) for value in ['no such window', 'Browsing context has been discarded']):
+            if label not in ('Enable rule', 'Delete rule') or not any(value in str(error) for value in ['no such window', 'Browsing context has been discarded']):
                 raise
+
+    def test_timeout_and_restore(self):
+        self.switch(self.target)
+        self.navigate(self.site_origin + '/playground/')
+        self.wait(lambda: self.text(), lambda text: 'Customer portal' in text)
+        self.click('Simulate timeout')
+        self.wait(lambda: self.text(), lambda text: 'Projects timed out' in text)
+        self.click('Restore projects')
+        self.wait(lambda: self.text(), lambda text: 'Restored · HTTP 200' in text)
+        for action, approval, outcome in [
+            ('Try with a real Wireflip rule', 'Enable rule', 'Projects timed out'),
+            ('Restore projects', 'Delete rule', 'Restored · HTTP 200'),
+        ]:
+            before = set(self.command('GET', '/window/handles'))
+            self.click(action)
+            opened = self.wait(lambda: set(self.command('GET', '/window/handles')) - before)
+            self.switch(next(iter(opened)))
+            self.click(approval)
+            self.switch(self.target)
+            self.wait(lambda: self.text(), lambda text: outcome in text)
+        self.assertEqual(self.message('getProxyState')['rules'], [])
 
     def test_one_approval_and_automatic_matching_tabs(self):
         self.switch(self.target)
         url = self.site_origin + '/playground/'
         self.navigate(url)
+        self.open_examples()
         self.wait(lambda: self.text(), lambda text: 'Extension connected · firefox' in text)
         self.js("""Array.from(document.querySelectorAll('summary')).find(s=>s.textContent.trim()==='Advanced options').click();""")
         probe = self.site_origin + '/probe/mock'
@@ -45,14 +67,18 @@ class AutomaticPlaygroundTests(playground.PlaygroundTests):
             tab_id = self.extension_js('return (await browser.tabs.query({})).find(t=>t.url===arguments[0]).id;', url)
             popup = self.new_page(native.EXTENSION + f'/src/popup/index.html?tabId={tab_id}')
             try:
-                self.click('Start recording')
-                self.click('Stop recording')
+                version = self.extension_js('return browser.runtime.getManifest().version;')
+                self.switch(popup)
+                suffix = '' if version == '2.1.0' else ' requests'
+                self.click('Start recording' + suffix)
+                self.click('Stop recording' + suffix)
                 self.assertEqual(json.loads(self.fetch(probe, handle=self.target)['body']), {'source': 'Wireflip', 'mocked': True})
             finally:
                 self.switch(popup)
                 self.command('DELETE', '/window')
             self.switch(self.target)
             self.navigate(url)
+            self.open_examples()
             self.wait(lambda: self.js("""return !document.querySelector('button[aria-label="Test mock"]').disabled;"""))
             self.click('Test mock')
             self.wait(lambda: self.text(), lambda text: 'Mock verified · 418' in text)
@@ -74,5 +100,6 @@ class AutomaticPlaygroundTests(playground.PlaygroundTests):
 
 if __name__ == '__main__':
     result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite([
+        AutomaticPlaygroundTests('test_timeout_and_restore'),
         AutomaticPlaygroundTests('test_one_approval_and_automatic_matching_tabs')]))
     raise SystemExit(not result.wasSuccessful())

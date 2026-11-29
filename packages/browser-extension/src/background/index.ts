@@ -11,7 +11,7 @@ import {
 } from './messaging';
 import { logger } from '@/common/logger';
 import { effectiveRules, ensureProxyAppState, initializeProxyStateWriter, isProxyAppState } from '@/common/proxy-state';
-import { getAdvancedProxyStatus } from '@/background/advanced-proxy';
+import { applyCaptureRules, getAdvancedProxyStatus } from '@/background/advanced-proxy';
 import { reconcileProxyDnrRules } from './proxy-dnr';
 import { createFirefoxMessageRouter } from './message-routing';
 import { forgetToolbarTab, invalidateToolbarTab, initializeToolbarStatus, refreshAllToolbar, refreshToolbarTab } from './toolbar-status';
@@ -22,7 +22,10 @@ import { openPendingUpgradeNotice } from '@/common/upgrade-notice-state';
 async function applyBrowserRules(rules: IProxyRule[], state?: Awaited<ReturnType<typeof ensureProxyAppState>>) {
   if (!state) clearSavedRuleRuntime();
   await reconcileProxyDnrRules(rules);
-  if (state) void reconcileSavedRuleRuntime(state).catch(error => logger.error('Saved rule preparation failed:', error));
+  if (state) {
+    await applyCaptureRules(rules, state.settings.requestLogLimit);
+    void reconcileSavedRuleRuntime(state).catch(error => logger.error('Saved rule preparation failed:', error));
+  }
   void refreshAllToolbar();
   // Storage changes arrive before native rule installation finishes. Refresh open controls
   // after installation so their counts describe browser enforcement, not the old snapshot.

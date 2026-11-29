@@ -80,6 +80,66 @@ test.afterAll(async () => {
   rmSync(userDataDir, { recursive: true, force: true });
 });
 
+test('passively records redirects and failures and switches to interception only while a rule is active', async () => {
+  let finishSlow!: () => void;
+  let signalStarted!: () => void;
+  const slowStarted = new Promise<void>(resolve => { signalStarted = resolve; });
+  const server = createServer((req, res) => {
+    if (req.url === '/slow') { finishSlow = () => res.end('done'); signalStarted(); return; }
+    if (req.url === '/from') { res.writeHead(302, { Location: '/to' }); res.end(); return; }
+    if (req.url === '/fail') { req.socket.destroy(); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.end('server');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  if (!addr || typeof addr === 'string') throw Error('Missing HTTP listener');
+  const origin = 'http://127.0.0.1:' + addr.port;
+  const page = await context.newPage();
+  try {
+    await page.goto(origin);
+    const tabId = await getTabId(origin);
+    const message = (type: string, payload = {}) => control.evaluate(
+      ({type, payload}) => chrome.runtime.sendMessage({type, payload}), {type, payload: {tabId, ...payload}});
+    const logs = () => message('getAdvancedProxyLog');
+    expect((await message('enableAdvancedProxy')).phase).toBe('connected');
+    const read = (path: string) => page.evaluate(async path => (await fetch(path, {
+      headers: {'Authorization': 'Bearer fixture-secret'},
+    })).text(), path);
+    expect(await read('/from')).toBe('server');
+    await expect(read('/fail')).rejects.toThrow();
+    await expect.poll(logs).toEqual(expect.arrayContaining([
+      expect.objectContaining({url: origin+'/from', status: 302, outcome: 'continued'}),
+      expect.objectContaining({url: origin+'/to', status: 200, outcome: 'continued'}),
+      expect.objectContaining({url: origin+'/fail', outcome: 'failed'}),
+    ]));
+    const entries = await logs();
+    expect(JSON.stringify(entries)).not.toContain('fixture-secret');
+    expect(new Set(entries.map((e: {id: string}) => e.id)).size).toBe(entries.length);
+    const slow = read('/slow');
+    await slowStarted;
+    const {rule} = await message('saveProxyRule', {rule:{name:'switch-test', source:'user', enabled:true,
+      match:{initiatorOrigins:[origin], urlPattern:origin+'/probe'}, actions:[{type:'mockResponse',status:201,body:'mock',headers:{}}]}});
+    finishSlow();
+    expect(await slow).toBe('done');
+    await expect.poll(logs).toEqual(expect.arrayContaining([
+      expect.objectContaining({url:origin+'/slow',status:200,outcome:'continued'}),
+    ]));
+    expect((await logs()).filter((r: {url: string}) => r.url === origin+'/slow')).toHaveLength(1);
+    expect(await read('/probe')).toBe('mock');
+    await message('deleteProxyRule', {id:rule.id});
+    expect(await read('/probe')).toBe('server');
+    await expect.poll(logs).toEqual(expect.arrayContaining([
+      expect.objectContaining({url:origin+'/probe', outcome:'mocked'}),
+      expect.objectContaining({url:origin+'/probe', status:200, id:expect.stringMatching(/^network:/)}),
+    ]));
+  } finally {
+    finishSlow?.();
+    await page.close();
+    await new Promise<void>(resolve=>server.close(()=>resolve()));
+  }
+});
+
 test('enables a Playground example with one native approval and runs saved rules across matching tabs', async () => {
   test.setTimeout(120_000);
   const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../website/dist');
@@ -88,6 +148,10 @@ test('enables a Playground example with one native approval and runs saved rules
     if (pathname === '/probe') {
       response.writeHead(418, { 'Content-Type': 'application/json', 'Cache-Control': 'public,max-age=3600' });
       response.end('{"source":"server"}'); return;
+    }
+    if (pathname === '/same-body') {
+      response.writeHead(418, { 'Content-Type': 'application/json' });
+      response.end('{\n  "source": "Wireflip",\n  "mocked": true\n}'); return;
     }
     if (pathname === '/sdk.mjs') {
       response.writeHead(200, { 'Content-Type': 'text/javascript' });
@@ -105,7 +169,7 @@ test('enables a Playground example with one native approval and runs saved rules
       const file = path.resolve(site, relative);
       if (!file.startsWith(site + path.sep)) throw Error('Invalid path');
       const bytes = readFileSync(file);
-      response.writeHead(200, { 'Content-Type': file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.svg') ? 'image/svg+xml' : 'text/html' });
+      response.writeHead(200, { 'Content-Type': file.endsWith('.json') ? 'application/json' : file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.svg') ? 'image/svg+xml' : 'text/html' });
       response.end(bytes);
     } catch { response.writeHead(404); response.end('Not found'); }
   });
@@ -117,7 +181,26 @@ test('enables a Playground example with one native approval and runs saved rules
   let ruleId: string | undefined;
   const request = (page: Page) => page.evaluate(async url => (await fetch(url, { cache: 'no-store' })).text(), origin + '/probe');
   try {
-    await target.goto(origin + '/playground/');
+    await target.goto(origin);
+    await target.getByRole('link', { name: 'Try the timeout demo' }).click();
+    await expect(target.getByText('Customer portal', { exact: true })).toBeVisible();
+    const demo = target.getByRole('region', { name: 'API timeout demo' });
+    const confirmDemoAction = async (action: string, confirmation: string) => {
+      const opening = context.waitForEvent('page');
+      await demo.getByRole('button', { name: action, exact: true }).click();
+      const approval = await opening;
+      await approval.getByRole('button', { name: confirmation, exact: true }).click({ noWaitAfter: true }).catch(error => {
+        if (!approval.isClosed()) throw error;
+      });
+    };
+    await confirmDemoAction('Try with a real Wireflip rule', 'Enable rule');
+    await expect(demo.getByText('Projects timed out')).toBeVisible();
+    await target.reload();
+    await expect(demo.getByText('Projects timed out')).toBeVisible();
+    await confirmDemoAction('Restore projects', 'Delete rule');
+    await expect(demo.getByText(/Restored · HTTP 200/)).toBeVisible();
+    await expect(demo.getByText('Customer portal')).toBeVisible();
+    await target.getByText('More examples and rule editor', { exact: true }).click();
     await expect(target.getByRole('button', { name: 'Enable example', exact: true })).toBeEnabled();
     await target.getByText('Advanced options', { exact: true }).click();
     await target.getByLabel('Request URL pattern', { exact: true }).fill(origin + '/probe');
@@ -159,6 +242,12 @@ test('enables a Playground example with one native approval and runs saved rules
     expect(saved[0].enabled).toBe(true);
     await target.getByRole('button', { name: 'Test mock', exact: true }).click();
     await expect(target.getByText(/Mock verified · 200/)).toBeVisible();
+    await target.getByLabel('Probe URL').fill(origin + '/same-body');
+    await target.getByRole('button', { name: 'Test mock', exact: true }).click();
+    await expect(target.getByText(/Mock did not match · 418/)).toBeVisible();
+    await target.getByLabel('Probe URL').fill(origin + '/probe');
+    await target.getByRole('button', { name: 'Test mock', exact: true }).click();
+    await expect(target.getByText(/Mock verified · 200/)).toBeVisible();
     await target.getByText('Advanced options', { exact: true }).click();
     await captureUX(target, 'playground-one-confirmation-verified');
     await peer.goto(origin + '/peer');
@@ -174,14 +263,23 @@ test('enables a Playground example with one native approval and runs saved rules
     const tabId = await getTabId(origin + '/playground/');
     await popup.goto('chrome-extension://' + extensionId + '/src/popup/index.html?tabId=' + tabId);
     await expect(popup.getByText('Saved rules active', { exact: true })).toBeVisible();
-    await popup.getByRole('button', { name: 'Start recording', exact: true }).click();
-    await popup.getByRole('button', { name: 'Stop recording', exact: true }).click();
+    await popup.getByRole('button', { name: 'Start recording requests', exact: true }).click();
+    await popup.getByRole('button', { name: 'Stop recording requests', exact: true }).click();
     expect(JSON.parse(await request(target))).toEqual({ source: 'Wireflip', mocked: true });
     await popup.setViewportSize({ width: 360, height: 640 });
     await captureUX(popup, 'popup-rules-without-recording');
     await target.reload();
+    await target.getByText('More examples and rule editor', { exact: true }).click();
     await expect(target.getByRole('button', { name: 'Test mock', exact: true })).toBeEnabled();
     expect((await control.evaluate(() => chrome.runtime.sendMessage({ type: 'getProxyState' }))).rules.filter((rule: any) => rule.id === ruleId)).toHaveLength(1);
+    await target.getByRole('button', { name: 'Simulate latency', exact: true }).click();
+    await expect(target.getByRole('button', { name: 'Disable example' })).toHaveCount(0);
+    await target.reload();
+    await target.getByText('More examples and rule editor', { exact: true }).click();
+    await expect(target.getByRole('heading', { name: 'Simulate latency', exact: true })).toBeVisible();
+    await target.getByRole('button', { name: 'Mock response', exact: true }).click();
+    await expect(target.getByRole('button', { name: 'Disable example' })).toBeVisible();
+    await expect(target.getByLabel('Probe URL')).toHaveValue(origin + '/probe');
     const disabled = await control.evaluate(id => chrome.runtime.sendMessage({ type: 'saveProxyRule', payload: { rule: { id, enabled: false } } }), ruleId);
     expect(disabled.success).toBe(true);
     await expect(target.getByRole('button', { name: 'Test mock', exact: true })).toBeDisabled();
@@ -610,12 +708,12 @@ test('renders the shadcn proxy workspace and popup', async () => {
   await inspector.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html?tabId=${inspectedTabId}`);
   await expect(inspector.getByRole('heading', { name: 'Inspector' })).toBeVisible();
   await expect(inspector.getByText('http://test.localhost:3000', { exact: true })).toBeVisible();
-  const inspectorToggle = inspector.getByRole('button', { name: /^(Start|Stop) recording$/ });
+  const inspectorToggle = inspector.getByRole('button', { name: /^(Start|Stop) recording requests$/ });
   await expect(inspectorToggle).toBeEnabled();
   await inspectorToggle.click();
-  await expect(inspectorToggle).toHaveText('Stop recording');
+  await expect(inspectorToggle).toHaveText('Stop recording requests');
   await inspectorToggle.click();
-  await expect(inspectorToggle).toHaveText('Start recording');
+  await expect(inspectorToggle).toHaveText('Start recording requests');
   await inspector.setViewportSize({ width: 420, height: 820 });
   await inspector.screenshot({ path: 'test-results/wireflip-inspector.png', fullPage: true });
   await inspector.close();
@@ -948,8 +1046,8 @@ test('controls site rules inline and verifies actual request effects', async () 
   await panel.setViewportSize({ width: 420, height: 820 });
   await panel.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html?tabId=${tabId}`);
   await expect(panel.getByRole('heading', { name: 'Inspector' })).toBeVisible();
-  await panel.getByRole('button', { name: /^(Start|Stop) recording$/ }).click();
-  await expect(panel.getByRole('button', { name: /^(Start|Stop) recording$/ })).toHaveText('Stop recording');
+  await panel.getByRole('button', { name: /^(Start|Stop) recording requests$/ }).click();
+  await expect(panel.getByRole('button', { name: /^(Start|Stop) recording requests$/ })).toHaveText('Stop recording requests');
   const fetchHealth = () => target.evaluate(async () => {
     const response = await fetch('/health');
     return { status: response.status, body: await response.json() };
@@ -1011,7 +1109,7 @@ test('controls site rules inline and verifies actual request effects', async () 
   await panel.getByRole('tab', { name: /^Rules \(/ }).click();
   await panel.getByRole('switch', { name: 'Enable Console mock QA' }).click();
   await panel.getByRole('tab', { name: /^Requests \(/ }).click();
-  await panel.getByRole('button', { name: /^(Start|Stop) recording$/ }).click();
+  await panel.getByRole('button', { name: /^(Start|Stop) recording requests$/ }).click();
   await panel.close();
   await target.close();
 });
@@ -1366,7 +1464,7 @@ test('popup controls are temporary, tab-scoped, and independent from saved rules
   await expect(popup).toHaveTitle(/Wireflip/);
   await expect(popup.getByLabel('Current tab', { exact: true }).getByText('http://popup.localhost:3000', { exact: true })).toBeVisible();
   await expect(popup.getByRole('button', { name: 'Open Inspector' })).toBeEnabled();
-  await popup.getByRole('button', { name: 'Start recording' }).click();
+  await popup.getByRole('button', { name: 'Start recording requests' }).click();
   await expect(popup.getByText('Recording requests', { exact: true })).toBeVisible();
   // Merely connecting must not repair CORS.
   const crossRequest = () => target.evaluate(async () => {
@@ -1402,18 +1500,18 @@ test('popup controls are temporary, tab-scoped, and independent from saved rules
   expect(imageLog).toMatchObject({ resourceType: 'Image', outcome: 'continued' });
   expect(imageLog.matchedRuleIds.filter((id: string) => id.startsWith('session:'))).toEqual([]);
   expect(await control.evaluate(async () => (await chrome.storage.local.get('proxyAppState')).proxyAppState)).toEqual(before);
-  await popup.getByRole('button', { name: 'Stop recording' }).click();
+  await popup.getByRole('button', { name: 'Stop recording requests' }).click();
   for (const name of ['CORS repair', 'Request delay', 'Simulate failure']) await expect(popup.getByRole('switch', { name, exact: true })).not.toBeChecked();
   expect(await crossRequest()).toBe(false);
   expect(await target.evaluate(async () => (await fetch('/health')).ok)).toBe(true);
 
-  await popup.getByRole('button', { name: 'Start recording', exact: true }).click();
+  await popup.getByRole('button', { name: 'Start recording requests', exact: true }).click();
   await popup.getByRole('switch', { name: 'Request delay', exact: true }).click();
   await popup.getByRole('button', { name: 'Reset temporary changes', exact: true }).click();
   await expect(popup.getByRole('switch', { name: 'Request delay', exact: true })).not.toBeChecked();
   await expect(popup.getByText('Recording requests', { exact: true })).toBeVisible();
   expect(await control.evaluate(async () => (await chrome.storage.local.get('proxyAppState')).proxyAppState)).toEqual(before);
-  await popup.getByRole('button', { name: 'Stop recording' }).click();
+  await popup.getByRole('button', { name: 'Stop recording requests' }).click();
 
   // Pinning is metadata; enabling a saved rule persists across stopping/reopening.
   await popup.getByText('Choose pinned rules', { exact: true }).click();
@@ -1443,7 +1541,7 @@ test('popup controls are temporary, tab-scoped, and independent from saved rules
     const height = await popup.locator('main').evaluate((element) => element.scrollHeight);
     if (height > 600) await captureUX(popup, 'popup-overflow-' + locale);
     expect(height, `${locale} compact height`).toBeLessThanOrEqual(600);
-    await expect(popup.getByRole('switch', { name: messages['Allow credentials'][locale], exact: true })).toBeVisible();
+    await expect(popup.getByRole('switch', { name: messages['Allow credentials'][locale], exact: true })).toHaveCount(0);
     await expect(popup.getByRole('switch', { name: messages['CORS repair'][locale], exact: true })).toBeVisible();
   }
   await control.evaluate(() => chrome.storage.local.set({ uiLanguage: 'zh-CN' }));
@@ -1552,6 +1650,62 @@ test('disable cache bypasses real HTTP cache for one tab and restores it on stop
   }
 });
 
+test('guides a visitor through a real request and verifies the saved delay', async () => {
+  const server = createServer((req, res) => {
+    if (req.url === '/api/search') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end('["Wireflip"]');
+    } else if (req.url === '/poll' || req.url === '/related') {
+      res.writeHead(200, { 'Cache-Control': 'no-store' }); res.end('ok');
+    } else {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<a href="/search">Search</a><output></output><script>setInterval(() => fetch("/poll"), 300); document.querySelector("a").onclick = async e => { e.preventDefault(); fetch("/related"); fetch("/poll"); const start = performance.now(); const result = await (await fetch("/api/search")).json(); document.querySelector("output").textContent = result[0] + " " + Math.round(performance.now()-start); };</script>');
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('Missing server port');
+  const origin = 'http://127.0.0.1:' + address.port;
+  const page = await context.newPage(), panel = await context.newPage();
+  try {
+    await page.goto(origin);
+    const id = await getTabId(origin);
+    await panel.setViewportSize({ width: 360, height: 700 });
+    await panel.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html?tabId=${id}`);
+    const hint = panel.getByRole('complementary', { name: 'Quick tour' });
+    const trigger = () => page.getByRole('link', { name: 'Search' }).click();
+    await panel.getByRole('button', { name: 'Quick tour' }).click();
+    await panel.locator('button[data-tour-target=true]').click();
+    await expect(hint).toContainText('2/6');
+    await hint.getByRole('button', { name: 'Back to page' }).click();
+    const polls = panel.getByRole('button', { name: /GET .*\/poll ·/ });
+    await expect.poll(() => polls.count()).toBeGreaterThanOrEqual(2);
+    await expect(hint).toContainText('2/6');
+    await trigger();
+    await expect(hint).toContainText('3/6');
+    await expect(panel.locator('button[data-tour-target=true]').first()).toContainText('Matches the link you clicked');
+    await expect(panel.locator('button[data-tour-target=true]').filter({ hasText: '/poll' })).toHaveCount(0);
+    await expect(panel.getByText('Also seen before your action').first()).toBeVisible();
+    await panel.getByRole('button').filter({ hasText: 'Matches the link you clicked' }).click();
+    await expect(hint).toContainText('4/6');
+    await panel.locator('button[data-tour-target=true]').click();
+    await expect(hint).toContainText('5/6');
+    await panel.getByRole('spinbutton', { name: 'Delay in milliseconds' }).fill('800');
+    await panel.getByRole('button', { name: 'Save rule' }).click();
+    await expect(hint).toContainText('6/6');
+    await page.evaluate(async () => { await fetch('/api/search'); });
+    await expect(hint).toContainText('Repeat the same action');
+    await hint.getByRole('button', { name: 'Back to page' }).click();
+    await trigger();
+    await expect(hint).toContainText('Delay applied');
+    await expect.poll(async () => Number((await page.locator('output').innerText()).split(' ')[1])).toBeGreaterThanOrEqual(780);
+    await panel.getByRole('button', { name: 'Disable this rule' }).click();
+    await expect(hint).toHaveCount(0);
+  } finally {
+    await panel.close(); await page.close(); server.closeAllConnections(); server.close();
+  }
+});
+
 test('activity empty states replace rows cleanly after reconnecting and filtering', async () => {
   const target = await context.newPage();
   await target.goto('http://activity.localhost:3000/');
@@ -1564,15 +1718,32 @@ test('activity empty states replace rows cleanly after reconnecting and filterin
   const activity = panel.locator('[data-slot="scroll-area"]');
   const empty = activity.getByRole('status');
   await expect(empty).toContainText('No activity recorded yet.');
-  expect(await empty.evaluate((element) => getComputedStyle(element).paddingLeft)).toBe('24px');
-  const toggle = panel.getByRole('button', { name: /^(Start|Stop) recording$/ });
+  expect(await empty.evaluate((element) => getComputedStyle(element).paddingLeft)).toBe('8px');
+  const tour = panel.getByRole('button', { name: 'Quick tour' });
+  await tour.click();
+  await expect(panel.locator('[data-tour-target=true]')).toHaveText('Start recording requests');
+  await captureUX(panel, 'inspector-quick-tour');
+  await panel.keyboard.press('Escape');
+  await expect(tour).toBeFocused();
+  await tour.click();
+  await panel.getByRole('button', { name: 'End tour', exact: true }).click();
+  await expect(panel.getByRole('dialog')).toHaveCount(0);
+  const toggle = panel.getByRole('button', { name: /^(Start|Stop) recording requests$/ });
   for (let pass = 0; pass < 2; pass++) {
     await toggle.click();
-    await expect(toggle).toHaveText('Stop recording');
+    await expect(toggle).toHaveText('Stop recording requests');
+    if (pass === 0) {
+      await expect(empty).toContainText('Go back to the page');
+      await captureUX(panel, 'inspector-waiting-for-page-action');
+      await Promise.all([
+        target.waitForEvent('domcontentloaded'),
+        panel.getByRole('button', { name: 'Reload this page' }).click(),
+      ]);
+    }
     await target.evaluate(async () => { await fetch('/health'); });
     await expect(panel.getByRole('button', { name: /GET.*activity.localhost:3000\/health/ }).first()).toBeVisible();
     await toggle.click();
-    await expect(toggle).toHaveText('Start recording');
+    await expect(toggle).toHaveText('Start recording requests');
   }
   const logs = await control.evaluate(async (id) => chrome.runtime.sendMessage({ type: 'getAdvancedProxyLog', payload: { tabId: id } }), tabId);
   expect(new Set(logs.map((entry: any) => entry.id)).size).toBe(logs.length);
@@ -1582,8 +1753,9 @@ test('activity empty states replace rows cleanly after reconnecting and filterin
   await expect(panel.getByText('Check against current rules', { exact: true })).toBeVisible();
   const listBox = (await activity.boundingBox())!;
   const rowBox = (await firstRow.boundingBox())!;
-  expect(rowBox.x - listBox.x).toBeGreaterThanOrEqual(8);
-  expect(rowBox.y - listBox.y).toBeGreaterThanOrEqual(8);
+  expect(rowBox.x - listBox.x).toBeGreaterThanOrEqual(4);
+  expect(rowBox.y - listBox.y).toBeGreaterThanOrEqual(4);
+  await captureUX(panel, 'inspector-compact-detail');
   await activity.screenshot({ path: '/tmp/intercept-activity-populated.png' });
   await panel.getByPlaceholder('Filter URL, method, status').fill('no-such-request');
   await expect(empty).toContainText('No requests match this filter.');
@@ -1596,10 +1768,27 @@ test('activity empty states replace rows cleanly after reconnecting and filterin
   await panel.getByRole('button', { name: 'Clear requests' }).click();
   await expect(empty).toContainText('No activity recorded yet.');
   await expect(activity.locator('button[aria-pressed]')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Start recording', exact: true })).toBeEnabled();
+  await expect(panel.getByRole('button', { name: 'Start recording requests', exact: true })).toBeEnabled();
   await expect(panel.getByText('Check against current rules', { exact: true })).toHaveCount(0);
   await activity.screenshot({ path: '/tmp/intercept-activity-empty.png' });
   expect(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await panel.setViewportSize({ width: 320, height: 568 });
+  await toggle.click();
+  await target.evaluate(async () => {
+    for (let index = 0; index < 20; index++) await fetch('/health?sample=' + index);
+  });
+  const rows = activity.locator('button[aria-pressed]');
+  await expect(rows).toHaveCount(20);
+  const viewport = activity.locator('[data-slot="scroll-area-viewport"]');
+  expect(await viewport.evaluate(el => el.clientHeight < el.scrollHeight && el.clientHeight <= window.innerHeight * 0.45 + 1)).toBe(true);
+  await rows.last().click();
+  await expect(rows.last()).toHaveAttribute('aria-pressed', 'true');
+  await panel.getByRole('tab', { name: /^Rules/ }).click();
+  await expect(panel.getByRole('button', { name: 'New rule for this site' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Manage rules' })).toBeVisible();
+  await captureUX(panel, 'inspector-compact-rules');
+  expect(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await toggle.click();
   expect(errors).toEqual([]);
   await panel.close(); await target.close();
 });
@@ -1903,13 +2092,13 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     await expect.poll(badge).toBe('2');
     await expect(popup.getByText('Saved rules active', { exact: true })).toBeVisible();
     const groups = popup.getByRole('region', { name: 'Rule groups', exact: true });
-    expect((await groups.boundingBox())!.y).toBeLessThan((await popup.getByRole('heading', { name: 'Temporary changes', exact: true }).boundingBox())!.y);
+    await expect(groups).toBeVisible();
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
     await expect.poll(badge).toBe('OFF');
     await expect.poll(color).toEqual([100, 116, 139, 255]);
     await expect.poll(title).toContain('• Toolbar staging');
     await expect(popup.getByText('Saved rules paused', { exact: true })).toBeVisible();
-    await expect(popup.getByText('Enabled rules run automatically on matching pages.', { exact: true })).toBeVisible();
+    await expect(popup.getByText('Enabled rules run automatically on matching pages.', { exact: true })).toHaveCount(0);
     await expect(popup.getByText('Rules waiting for a tab session: 1', { exact: true })).toHaveCount(0);
     await popup.screenshot({ path: 'test-results/toolbar-groups-paused.png', fullPage: true });
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
@@ -1948,14 +2137,14 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     await expect(popup.getByRole('alert')).toHaveCount(0);
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
     await expect.poll(badge).toBe('2');
-    await popup.getByRole('button', { name: 'Start recording', exact: true }).click();
+    await popup.getByRole('button', { name: 'Start recording requests', exact: true }).click();
     await expect.poll(badge).toBe('ON');
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
     await expect.poll(badge).toBe('ON');
     await expect.poll(title).toContain('Paused groups: 1');
     await popup.getByRole('switch', { name: 'Disable cache', exact: true }).click();
     await expect.poll(title).toContain('• Disable cache');
-    await popup.getByRole('button', { name: 'Stop recording', exact: true }).click();
+    await popup.getByRole('button', { name: 'Stop recording requests', exact: true }).click();
     await expect.poll(badge).toBe('OFF');
     await expect(popup.getByText('Saved rules paused', { exact: true })).toBeVisible();
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
@@ -1972,13 +2161,13 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
         return (native as any)(...args);
       }) as typeof chrome.debugger.attach;
     });
-    await popup.getByRole('button', { name: 'Start recording', exact: true }).click();
+    await popup.getByRole('button', { name: 'Start recording requests', exact: true }).click();
     await expect(popup.getByRole('button', { name: 'Cancel connection', exact: true })).toBeEnabled();
     await expect.poll(() => worker.evaluate(() => typeof (self as any).__toolbarCancelGate.release)).toBe('function');
     await popup.getByRole('button', { name: 'Cancel connection', exact: true }).click();
     await worker.evaluate(() => { (self as any).__toolbarCancelGate.release(); });
     await expect.poll(badge).toBe('OFF');
-    await expect(popup.getByRole('button', { name: 'Start recording', exact: true })).toBeEnabled();
+    await expect(popup.getByRole('button', { name: 'Start recording requests', exact: true })).toBeEnabled();
     expect((await send('getAdvancedProxyStatus', { tabId })).phase).toBe('disabled');
     await expect(popup.getByRole('alert')).toHaveCount(0);
     // Cancel automatic preparation as well; saved rules stay enabled but this tab waits for Retry.
@@ -2051,7 +2240,7 @@ test('runs exact new and legacy SDK archives through production HTTPS bridges', 
       await load(target, label, 'index.es.js');
       expect(await call(target, 'sdk.default.isExtInstalled()')).toBe(true);
       expect(await call(target, 'sdk.default.isEnabled()')).toEqual({ enabled: false, credentials: false });
-      expect(await withSdkApproval(target, () => call(target, 'sdk.default.enable({credentials:false}).catch(e=>({error:e.type}))'), false)).toEqual({ error: 'user-cancel' });
+      expect(await withSdkApproval(target, () => call(target, 'sdk.default.enable({credentials:false}).catch(e=>({error:e.type,message:e.message}))'), false)).toMatchObject({ error: 'user-cancel', message: expect.stringContaining('declined') });
       expect((await call(target, 'sdk.default.isEnabled()')).enabled).toBe(false);
       expect((await withSdkApproval(target, () => call(target, 'sdk.default.enable({credentials:true})'))).enabled).toBe(true);
       expect(await call(target, 'sdk.default.isEnabled()')).toEqual({ enabled: true, credentials: true });

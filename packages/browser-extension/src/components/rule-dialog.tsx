@@ -120,6 +120,7 @@ export function RuleEditorForm({
   onOpenChange,
   onSaved,
   renderWorkspace,
+  guide,
   onDirtyChange,
   profiles,
 }: {
@@ -127,6 +128,7 @@ export function RuleEditorForm({
   profiles?: IProxyProfile[];
   onOpenChange: (open: boolean) => void;
   onSaved: (rule?: IProxyRule, groupId?: string) => Promise<void>;
+  guide?: ReactNode;
   renderWorkspace?: (parts: RuleEditorParts) => ReactNode;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -380,7 +382,8 @@ export function RuleEditorForm({
       <Dialog open={!!draft} onOpenChange={(open) => { if (!open) requestClose(); }}>
         <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
           <DialogHeader className="shrink-0 pr-6"><DialogTitle>{form.id ? t("Edit proxy rule") : t("Create proxy rule")}</DialogTitle><DialogDescription>{t("Save your change, then repeat the request on the page to check the result.")}</DialogDescription></DialogHeader>
-          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+          {guide}
+          <div data-tour-editor={!!guide} className="flex min-h-0 flex-col gap-4 overflow-y-auto">
           {form.capturedRequest ? <>
             <p className="break-all text-xs text-muted-foreground">{form.methods} {form.capturedRequest}</p>
             {actionFields}
@@ -392,7 +395,7 @@ export function RuleEditorForm({
           <details><summary className="cursor-pointer text-sm font-medium">{t("Test matching")}</summary>{testFields}</details>
           {errorMessage}
           </div>
-          <DialogFooter className="shrink-0 flex-row justify-end"><Button variant="outline" disabled={pending} onClick={requestClose}>{t("Cancel")}</Button><Button disabled={pending} onClick={save}>{pending ? t("Saving…") : t("Save rule")}</Button></DialogFooter>
+          <DialogFooter className="shrink-0 flex-row justify-end"><Button variant="outline" disabled={pending} onClick={requestClose}>{t("Cancel")}</Button><Button data-tour-target={!!guide} disabled={pending} onClick={save}>{pending ? t("Saving…") : t("Save rule")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>}
     <Dialog open={discard} onOpenChange={setDiscard}><DialogContent>

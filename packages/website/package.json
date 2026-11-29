@@ -4,6 +4,7 @@
   "private": true,
   "main": "index.js",
   "scripts": {
+    "lint": "eslint src",
     "predev": "pnpm --filter wireflip build:dev",
     "dev": "astro dev",
     "build": "astro build",
@@ -32,8 +33,7 @@
     "vite-plugin-eslint": "catalog:"
   },
   "dependencies": {
-    "wireflip": "workspace:*",
     "lucide-react": "^0.475.0",
-    "react-random-shapes": "^0.6.2"
+    "wireflip": "workspace:*"
   }
 }

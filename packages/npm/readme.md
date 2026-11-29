@@ -1,6 +1,6 @@
 # wireflip
 
-> SDK 2.1.0 targets Wireflip 2.1 website authorization and rule control. Firefox 2.1.0 is available; Chrome 2.1.0 has been submitted for review and the public Chrome version is still 2.0.0. Capability-check newer APIs during rollout. Basic CORS and draft APIs remain compatible with extension 2.0; installed extensions update separately from this package.
+> SDK 2.1.0 targets Wireflip 2.1 website authorization and rule control. Capability-check newer APIs during rollout. Basic CORS and draft APIs remain compatible with extension 2.0; installed extensions update separately from this package.
 
 An origin-scoped browser SDK for connecting a web app to the locally installed Wireflip extension.
 
@@ -106,5 +106,3 @@ Wireflip 2.1 asks for approval in an extension window unless the user has manual
 With the updated extension, sites using `wireflip@0.2.0` can keep calling `requestCors()` from a user click. Its confirmation expires after 50 seconds, within the SDK’s 60-second timeout. Draft creation that requires confirmation still needs SDK 2.1.0 because the old client waits only five seconds.
 
 Users can approve enabling their site's existing CORS setting in place, including settings saved manually or with an older extension. A click can turn it off directly. The rule keeps its identity, group and ownership. General rule editing and deletion still require website ownership.
-
-Coordinated release: the Chrome extension, Firefox extension and npm SDK share version 2.1.0 and one release announcement. Submit both store updates and coordinate npm publication in the same release window; store review and propagation can finish at different times. Announce general availability once all three channels are available. Basic SDK CORS/draft APIs remain compatible with extension 2.0; capability-check newer APIs during rollout. Firefox 2.1.0 is public; Chrome 2.1.0 is awaiting review. Check the migration guide for current channel availability.

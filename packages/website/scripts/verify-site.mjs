@@ -22,7 +22,7 @@ const { chromium } = require('@playwright/test');
 const origin = 'https://wireflip.forth.ink';
 const chromeStore = 'https://chromewebstore.google.com/detail/knhlkjdfmgkmelcjfnbbhpphkmjjacng';
 const firefoxStore = 'https://addons.mozilla.org/en-US/firefox/addon/cors-unlocker/';
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.xml': 'application/xml', '.txt': 'text/plain' };
+const mime = { '.json': 'application/json', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.xml': 'application/xml', '.txt': 'text/plain' };
 const server = createServer((request, response) => {
   try {
     const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
@@ -70,7 +70,7 @@ try {
     // Store review states are valid rollout information; channels publish independently.
     assert.equal(await page.locator('vite-error-overlay, nextjs-portal').count(), 0);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Desktop overflow: ' + route);
-    if (route === '/playground/') await page.getByRole('heading', { name: 'Extension not connected', exact: true }).waitFor();
+    if (route === '/playground/') await page.getByText('Customer portal', { exact: true }).waitFor();
     const loaded = await page.evaluate(() => performance.getEntriesByType('resource').map(item => item.name).filter(name => new URL(name).origin === location.origin && new URL(name).pathname.endsWith('.js')));
     const externalJsBytes = [...new Set(loaded)].reduce((sum, name) => sum + gzipSync(readFileSync(path.join(dist, new URL(name).pathname))).length, 0);
     const inlineScripts = await page.locator('script:not([src])').evaluateAll(scripts => scripts.filter(script => !script.type || ['module', 'text/javascript', 'application/javascript'].includes(script.type)).map(script => script.textContent || ''));
@@ -115,19 +115,31 @@ try {
   await page.getByText('Menu', { exact: true }).click();
   await mobileNav.getByRole('link', { name: 'Playground', exact: true }).click();
   await page.getByRole('heading', { name: 'Playground', exact: true }).waitFor();
-  await page.getByRole('heading', { name: 'Extension not connected', exact: true }).waitFor();
   assert.equal(await page.locator('header [data-install-primary]').count(), 0);
-  assert(await page.getByRole('button', { name: 'Test mock', exact: true }).isDisabled());
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const requestBox = await page.getByLabel('Probe URL', { exact: true }).boundingBox();
-  assert(requestBox.y + requestBox.height < 650, 'Request is visible without scrolling on desktop');
-  assert(!(await page.getByText('Advanced options', { exact: true }).locator('..').getAttribute('open')));
-  await evidence(page, 'playground-desktop');
+  await page.goto(base + '/');
+  await page.getByRole('link', { name: 'Try the timeout demo' }).click();
+  const simulate = page.getByRole('button', { name: 'Simulate timeout', exact: true });
+  await page.getByText('Customer portal', { exact: true }).waitFor();
+  for (const [layout, width, height] of [['mobile', 390, 844], ['desktop', 1280, 800]]) {
+    await page.setViewportSize({ width, height });
+    const box = await simulate.boundingBox();
+    assert(box && box.y + box.height < height, 'Demo action visible on ' + layout);
+    await evidence(page, 'playground-' + layout);
+    await simulate.click();
+    await page.getByText('Projects timed out', { exact: true }).waitFor();
+    await evidence(page, 'timeout-' + layout);
+    const response = page.waitForResponse(r => r.url() === base + '/playground/projects.json');
+    await page.getByRole('button', { name: 'Restore projects' }).click();
+    assert.equal((await response).status(), 200);
+    await page.getByText(/Restored · HTTP 200/).waitFor();
+    await page.getByText('Customer portal', { exact: true }).waitFor();
+    await evidence(page, 'restored-' + layout);
+  }
+  results.interactions.push('Homepage CTA → projects → timeout → one-click restore with fresh HTTP 200 on mobile and desktop');
   await page.setViewportSize({ width: 390, height: 844 });
-  const mobileRequest = await page.getByLabel('Probe URL', { exact: true }).boundingBox();
-  assert(mobileRequest.y + mobileRequest.height < 844, 'Request is visible on the first mobile screen');
-  assert(await page.getByRole('combobox', { name: 'Example', exact: true }).isVisible());
-  await evidence(page, 'playground-mobile');
+  await page.getByText('More examples and rule editor', { exact: true }).click();
+  await page.getByRole('heading', { name: 'Extension not connected', exact: true }).waitFor();
+  assert(await page.getByRole('button', { name: 'Test mock', exact: true }).isDisabled());
   await page.getByRole('combobox', { name: 'Example', exact: true }).selectOption('delay');
   await page.getByRole('heading', { name: 'Simulate latency', exact: true }).waitFor();
   await page.getByText('Advanced options', { exact: true }).click();

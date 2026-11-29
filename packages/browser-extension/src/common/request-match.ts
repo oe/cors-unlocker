@@ -90,6 +90,17 @@ export function globToRegex(pattern: string): string {
   return `^${escaped}$`;
 }
 
+// Keep repeated request checks cheap while bounding memory for edited/imported patterns.
+const sensitivePatterns = new Map<string, RegExp>();
+const insensitivePatterns = new Map<string, RegExp>();
+
 export function globMatches(pattern: string, value: string, caseSensitive = false): boolean {
-  return new RegExp(globToRegex(pattern), caseSensitive ? '' : 'i').test(value);
+  const patterns = caseSensitive ? sensitivePatterns : insensitivePatterns;
+  let regex = patterns.get(pattern);
+  if (!regex) {
+    if (patterns.size >= 1024) patterns.clear();
+    regex = new RegExp(globToRegex(pattern), caseSensitive ? '' : 'i');
+    patterns.set(pattern, regex);
+  }
+  return regex.test(value);
 }

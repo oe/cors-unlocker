@@ -67,7 +67,7 @@ describe('request-first inspector', () => {
     await user.paste('[]');
     await user.click(within(dialog).getByRole('button', { name: 'Save rule', exact: true }));
     await screen.findByText('Saved. Trigger the request again on the page to verify it.');
-    expect(rules[0].match).toEqual({ initiatorOrigins: ['https://app.example.test'], urlPattern: url, methods: ['GET'], resourceTypes: ['Fetch'] });
+    expect(rules[0].match).toEqual({ initiatorOrigins: ['https://app.example.test'], urlPattern: url, methods: ['GET'], resourceTypes: ['Fetch', 'XHR'] });
     expect(rules[0].actions[0]).toMatchObject({ type: 'mockResponse', body: '[]', status: 200 });
     expect(rules[0]).not.toHaveProperty('capturedRequest');
     // Old records and new unrelated traffic do not verify the saved rule.
@@ -107,10 +107,10 @@ describe('request-first inspector', () => {
     const user = userEvent.setup();
     entries = []; connected = false;
     render(<Inspector />);
-    await user.click(await screen.findByRole('button', { name: 'Start recording' }));
+    await user.click(await screen.findByRole('button', { name: 'Start recording requests' }));
     expect(browser.runtime.sendMessage).toHaveBeenCalledWith({ type: 'enableAdvancedProxy', payload: { tabId: 7 } });
-    expect(screen.getByText('Trigger a request on the page to see it here.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Start recording' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Go back to the page and try an action/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start recording requests' })).not.toBeInTheDocument();
     entries = [entry('first')];
     await sync();
     expect(screen.queryByText('No activity recorded yet.')).not.toBeInTheDocument();

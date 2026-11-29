@@ -18,22 +18,17 @@ mkdirSync(output, { recursive: true });
 const require = createRequire(path.join(root, 'packages/browser-extension/package.json'));
 const { chromium } = require('@playwright/test');
 const id = 'knhlkjdfmgkmelcjfnbbhpphkmjjacng';
-const expectedVersion = '2.0.0';
-const candidateSha = '59b7f60717ecdbd8eb77af34253f7e3519f6f8051e605099af50934306ef72e6';
+const expectedVersion = process.env.CHROME_PUBLIC_VERSION || '2.1.0';
+assert(/^\d+\.\d+\.\d+$/.test(expectedVersion), 'Expected a published release version');
 const chromePath = process.env.CHROME_BINARY || '/usr/bin/google-chrome';
 const browserVersion = execFileSync(chromePath, ['--product-version'], { encoding: 'utf8' }).trim();
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-const baselineFile = path.join(root, 'release/chrome-store-2.0.0.json');
-const recordedBaseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile)) : null;
-const candidate = process.env.CHROME_RELEASE_ARCHIVE;
-if (!recordedBaseline) {
-  assert(candidate && existsSync(candidate), 'Provide the exact submitted release ZIP for initial verification');
-  assert.equal(sha(readFileSync(candidate)), candidateSha, 'Submitted ZIP integrity');
-}
-const publicDir = path.join(output, 'public-package');
-const candidateDir = path.join(output, 'submitted-package');
-mkdirSync(publicDir, { recursive: true });
-mkdirSync(candidateDir, { recursive: true });
+const baseline = JSON.parse(readFileSync(path.join(root, `release/chrome-submission-${expectedVersion}.json`)));
+assert.equal(baseline.extensionId, id);
+assert.equal(baseline.version, expectedVersion);
+const candidateSha = baseline.submittedZipSha256;
+assert(/^[0-9a-f]{64}$/.test(candidateSha));
+const publicDir = mkdtempSync(path.join(output, 'public-package-'));
 const update = new URL('https://clients2.google.com/service/update2/crx');
 update.search = new URLSearchParams({ response: 'redirect', prodversion: browserVersion, acceptformat: 'crx3', x: 'id=' + id + '&installsource=ondemand&uc' });
 const download = await fetch(update, { signal: AbortSignal.timeout(60_000) });
@@ -46,7 +41,6 @@ assert(zipOffset < crx.length && crx.readUInt32LE(zipOffset) === 0x04034b50);
 writeFileSync(path.join(output, 'public.crx'), crx);
 writeFileSync(path.join(output, 'public.zip'), crx.subarray(zipOffset));
 execFileSync('unzip', ['-q', path.join(output, 'public.zip'), '-d', publicDir]);
-if (!recordedBaseline) execFileSync('unzip', ['-q', candidate, '-d', candidateDir]);
 const publicManifest = JSON.parse(readFileSync(path.join(publicDir, 'manifest.json')));
 assert.equal(publicManifest.version, expectedVersion);
 const nameKey = /^__MSG_(.+)__$/.exec(publicManifest.name)?.[1];
@@ -63,23 +57,13 @@ const normalizedManifest = source => {
   for (const key of ['key', 'update_url', 'differential_fingerprint']) delete result[key];
   return canonical(result);
 };
-const baseline = recordedBaseline || {
-  extensionId: id, version: expectedVersion,
-  sourceCommit: 'f756440abe8ad5e3fdf19c6179ecf59435df0816',
-  submittedZipSha256: candidateSha,
-  runtimeHashes: Object.fromEntries(files(candidateDir).filter(file => file !== 'manifest.json').map(file => [file, sha(readFileSync(path.join(candidateDir, file)))])),
-  manifest: normalizedManifest(readFileSync(path.join(candidateDir, 'manifest.json'))),
-};
-assert.equal(baseline.extensionId, id);
-assert.equal(baseline.version, expectedVersion);
-assert.equal(baseline.submittedZipSha256, candidateSha);
 writeFileSync(path.join(output, 'submitted-baseline.json'), JSON.stringify(baseline, null, 2) + '\n');
 console.log('PUBLIC_CHROME_BASELINE ' + JSON.stringify(baseline));
 const candidateFiles = [...Object.keys(baseline.runtimeHashes), 'manifest.json'];
 for (const [file, hash] of Object.entries(baseline.runtimeHashes)) {
   assert.equal(sha(readFileSync(path.join(publicDir, file))), hash, 'Runtime differs from submitted ZIP: ' + file);
 }
-assert.deepEqual(normalizedManifest(readFileSync(path.join(publicDir, 'manifest.json'))), baseline.manifest);
+assert.deepEqual(normalizedManifest(readFileSync(path.join(publicDir, 'manifest.json'))), normalizedManifest(JSON.stringify(baseline.manifest)));
 const extras = files(publicDir).filter(file => !candidateFiles.includes(file));
 assert(extras.every(file => file.startsWith('_metadata/')), 'Unexpected store payload files: ' + extras);
 const results = {
@@ -175,7 +159,7 @@ try {
   assert((await store.locator('body').innerText()).includes(expectedVersion));
   writeFileSync(path.join(output, 'store-visible.txt'), await store.locator('body').innerText());
   await screenshot(store, 'chrome-web-store');
-  results.checks.push('Public store listing shows Wireflip 2.0.0');
+  results.checks.push(`Public store listing shows Wireflip ${expectedVersion}`);
 
   // Poll HTML before opening the app. Reloading the live app while waiting for
   // deployment repeatedly reconnects its SDK and can exhaust its origin quota.
@@ -203,61 +187,46 @@ try {
   await page.goto(siteUrl + '/playground/');
   assert.equal(new URL(page.url()).pathname, '/playground/');
   assert((await page.title()).includes('Wireflip'));
-  await page.getByRole('heading', { name: 'Extension connected · chrome', exact: true }).waitFor();
+  const openExamples = async () => {
+    const heading = page.getByRole('heading', { name: 'Extension connected · chrome', exact: true });
+    await page.locator('#probe-url').waitFor({ state: 'attached' });
+    const summary = page.locator('details:not([open]) > summary').filter({ hasText: 'More examples and rule editor' });
+    if (await summary.count()) await summary.click();
+    await heading.waitFor();
+  };
+  await openExamples();
   assert.equal(await page.getByLabel('Probe URL', { exact: true }).inputValue(), 'https://jsonplaceholder.typicode.com/todos/2');
-  assert(await page.getByRole('button', { name: 'Test mock', exact: true }).isDisabled());
-  if (process.env.WIREFLIP_UX_AUDIT === '1') {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await screenshot(page, 'audit-playground-start-desktop');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await screenshot(page, 'audit-playground-start-mobile');
-    await page.setViewportSize({ width: 1280, height: 800 });
-  }
-  await page.getByRole('button', { name: 'Add rule in Wireflip', exact: true }).click();
+  const test = page.getByRole('button', { name: 'Test mock', exact: true });
+  assert(await test.isDisabled());
+  await page.getByText('Advanced options', { exact: true }).click();
+  const probe = siteUrl + '/?wireflip-probe=1';
+  await page.getByLabel('Request URL pattern', { exact: true }).fill(probe);
+  await page.getByLabel('Probe URL', { exact: true }).fill(probe);
+  const opening = context.waitForEvent('page');
+  await page.getByRole('button', { name: 'Enable example', exact: true }).click();
+  const approval = await opening;
+  await approval.waitForURL('chrome-extension://' + id + '/src/approve/**');
+  await approval.getByRole('button', { name: 'Enable rule', exact: true }).click({ noWaitAfter: true }).catch(error => {
+    if (!approval.isClosed()) throw error;
+  });
   const state = () => control.evaluate(() => chrome.runtime.sendMessage({ type: 'getProxyState' }));
-  let rule = (await wait(state, state => state.rules.length === 1)).rules[0];
-  assert.equal(rule.enabled, false);
+  const rule = (await wait(state, state => state.rules.length === 1 && state.rules[0].enabled)).rules[0];
   assert.deepEqual(rule.match.initiatorOrigins, [siteUrl]);
-  assert.equal(rule.actions[0].headers['Access-Control-Allow-Origin'], '*');
-  if (process.env.WIREFLIP_UX_AUDIT === '1') {
-    await control.locator('[data-rule-select]').click();
-    await control.locator('#rule-name').waitFor();
-    await screenshot(control, 'audit-workspace-editing-rule');
-  }
-  await control.getByRole('switch', { name: 'Toggle Playground · Mock response', exact: true }).click();
-  await wait(state, state => state.rules[0].enabled);
-  assert(await page.getByRole('button', { name: 'Test mock', exact: true }).isDisabled());
-  const tabId = await control.evaluate(async url => (await chrome.tabs.query({})).find(tab => tab.url === url).id, page.url());
-  const popup = await context.newPage();
-  await popup.goto('chrome-extension://' + id + '/src/popup/index.html?tabId=' + tabId);
-  await popup.getByRole('button', { name: 'Start tab session', exact: true }).click();
-  // Extension debugger attachment must be native; Playwright does not stub it.
-  await page.bringToFront();
-  await page.getByRole('button', { name: 'Test mock', exact: true }).waitFor();
-  await wait(() => page.getByRole('button', { name: 'Test mock', exact: true }).isEnabled(), Boolean, 30_000);
-  if (process.env.WIREFLIP_UX_AUDIT === '1') await screenshot(page, 'audit-playground-ready');
-  await page.getByRole('button', { name: 'Test mock', exact: true }).click();
+  await test.click();
   await page.getByText(/Mock verified · 200/).waitFor();
-  await page.getByText(/Mock verified · 200/).scrollIntoViewIfNeeded();
   await screenshot(page, 'playground-verified');
-  const badge = () => control.evaluate(tabId => chrome.action.getBadgeText({ tabId }), tabId);
-  assert.equal(await badge(), 'ON');
-  results.checks.push('Playground: disabled draft → workspace enable → native Popup session → public recipe Mock verified; toolbar ON');
-
+  await page.reload();
+  await openExamples();
+  await test.click();
+  await page.getByText(/Mock verified · 200/).waitFor();
+  assert.equal((await state()).rules.length, 1);
   await control.getByRole('switch', { name: 'Toggle Playground · Mock response', exact: true }).click();
   await wait(state, state => !state.rules[0].enabled);
-  await page.getByRole('button', { name: 'Test mock', exact: true }).click();
-  await page.getByText(/Mock did not match · 200/).waitFor();
-  await screenshot(page, 'playground-disabled-rule');
-  await popup.getByRole('button', { name: 'Stop tab session', exact: true }).click();
-  await wait(() => page.getByRole('button', { name: 'Test mock', exact: true }).isDisabled(), Boolean, 15_000);
-  assert.equal(await badge(), '');
-  await page.reload();
-  await page.getByRole('button', { name: 'Open rule in Wireflip', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Open rule in Wireflip', exact: true }).click();
-  assert.equal((await state()).rules.length, 1);
+  await wait(() => test.isDisabled(), Boolean, 15_000);
+  const restored = await page.evaluate(async url => (await fetch(url)).text(), probe);
+  assert(restored.includes('<html'), 'Disabling the mock restores the original site response');
   assert.deepEqual(errors, []);
-  results.checks.push('Disabled rule reports mismatch; stopped session gates testing and clears ON; reload preserves recipe without duplicate');
+  results.checks.push('Migrates the default draft, approves the scoped mock, verifies it after reload and restores the original response');
   writeFileSync(path.join(output, 'verification.json'), JSON.stringify(results, null, 2) + '\n');
   console.log('PUBLIC_CHROME_VERIFIED ' + JSON.stringify(results));
 } catch (error) {
