@@ -18,11 +18,11 @@ export function AppearanceSettings() {
     <PopoverTrigger render={<Button variant="ghost" className="h-9 w-full lg:justify-start" aria-label={t('Settings')} title={t('Settings')} />}>
       <Settings data-icon="inline-start" /><span className="hidden min-w-0 truncate lg:block">{t('Settings')}</span>
     </PopoverTrigger>
-    <PopoverContent side="top" align="start" sideOffset={8} className="max-w-[calc(100vw-1rem)] gap-4 p-4">
+    <PopoverContent side="top" align="start" sideOffset={4} className="max-w-[calc(100vw-1rem)] gap-2 p-2.5">
       <PopoverHeader><PopoverTitle>{t('Settings')}</PopoverTitle></PopoverHeader>
-      <FieldGroup>
-        <Field><FieldLabel htmlFor="settings-language">{t('Language')}</FieldLabel><LanguageSelect id="settings-language" /></Field>
-        <Field>
+      <FieldGroup className="gap-1.5">
+        <Field className="grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] items-center gap-x-2 gap-y-1"><FieldLabel htmlFor="settings-language">{t('Language')}</FieldLabel><LanguageSelect id="settings-language" /></Field>
+        <Field className="grid grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
           <FieldLabel htmlFor="settings-theme">{t('Theme')}</FieldLabel>
           <Select value={theme} disabled={pending} onValueChange={async (value) => {
             if (!value) return;
@@ -32,7 +32,7 @@ export function AppearanceSettings() {
             <SelectTrigger id="settings-theme" aria-label={t('Theme')} className="w-full"><SelectValue>{t(THEMES[theme])}</SelectValue></SelectTrigger>
             <SelectContent><SelectGroup>{Object.entries(THEMES).map(([value, label]) => <SelectItem key={value} value={value}>{t(label)}</SelectItem>)}</SelectGroup></SelectContent>
           </Select>
-          {error ? <p role="alert" className="text-xs text-destructive">{t('Unable to save theme.')}</p> : null}
+          {error ? <p role="alert" className="col-span-full text-xs text-destructive">{t('Unable to save theme.')}</p> : null}
         </Field>
       </FieldGroup>
     </PopoverContent>

@@ -130,9 +130,11 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
   ].filter((section) => section.rules.length || (!searching && section.profile));
   const visibleRules = sections.filter(({ profile }) => !profile || searching || !collapsed.includes(profile.id)).flatMap(({ rules }) => rules);
   const enabledCount = state.rules.filter(rule => rule.enabled && groupsByRule.get(rule.id)?.enabled !== false).length;
-  const renderRule = (rule: IProxyRule, index: number) => <div key={rule.id} className={cn('flex items-start gap-2 border-b px-3 py-2', draft?.id === rule.id && 'bg-muted')}>
+  const renderRule = (rule: IProxyRule, index: number) => {
+    const actions = rule.actions.map(action => t(ACTION_LABELS[action.type])).join(' · ');
+    return <div key={rule.id} className={cn('flex items-center gap-2 border-b px-2 py-1', draft?.id === rule.id && 'bg-muted')}>
           <button type="button" data-rule-select={rule.id} aria-label={t('Edit {name}', { name: rule.name })} aria-current={draft?.id === rule.id ? 'true' : undefined}
-            className="flex min-w-0 flex-1 flex-col gap-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 flex-1 flex-col rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => select(rule)}
             onKeyDown={(event) => {
               if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -142,11 +144,15 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
               leave(() => { setDraft(draftFromRule(visibleRules[next], state.profiles)); button?.focus(); });
             }}>
             <span className="w-full truncate text-sm font-medium">{rule.name}</span>
-            <span className="w-full truncate font-mono text-xs text-muted-foreground" title={rule.match.urlPattern}>{rule.match.urlPattern}</span>
-            <span className="w-full truncate text-xs text-muted-foreground" title={rule.match.initiatorOrigins.join(', ')}>{rule.actions.map((action) => t(ACTION_LABELS[action.type])).join(' · ')}{groupsByRule.get(rule.id)?.enabled === false && ' · ' + t('Group paused')}</span>
+            <span className="flex w-full min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
+              <span className="max-w-[45%] truncate" title={actions}>{actions}</span>
+              <span aria-hidden="true">·</span><span className="min-w-0 flex-1 truncate font-mono" title={rule.match.urlPattern}>{rule.match.urlPattern}</span>
+            </span>
+            {groupsByRule.get(rule.id)?.enabled === false && <span className="text-xs text-muted-foreground">{t('Group paused')}</span>}
           </button>
           <Switch checked={rule.enabled && groupsByRule.get(rule.id)?.enabled !== false} disabled={busy || groupsByRule.get(rule.id)?.enabled === false} aria-label={t('Toggle {name}', { name: rule.name })} onCheckedChange={(enabled) => toggle(rule, enabled)} />
         </div>;
+  };
   const welcome = (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
       <BrandMark />
@@ -173,7 +179,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
     </div></WorkspaceHeader>
     <div className="relative grid min-h-0 min-w-0 flex-1 grid-cols-1 md:grid-cols-[288px_minmax(0,1fr)]">
     <aside aria-label={t("Rule list")} className={cn('flex min-h-0 min-w-0 flex-col border-r', draft && 'max-md:hidden')}>
-      <div className="flex shrink-0 flex-col gap-2 border-b p-3">
+      <div className="flex shrink-0 flex-col gap-1 border-b p-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
             <Button size="xs" variant="ghost" disabled={busy} onClick={() => openGroup('create')}><Folder data-icon="inline-start" />{t('New group')}</Button>
             <Button size="sm" variant={draft ? "outline" : "default"} disabled={busy} onClick={() => leave(() => setDraft({ ...EMPTY_DRAFT }))}><Plus data-icon="inline-start" />{t('New rule')}</Button>
@@ -196,7 +202,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("Rules")}>
         {sections.map(({ profile, rules }) => <section key={profile?.id || 'ungrouped'} aria-label={profile?.name || t('Ungrouped')}>
-          {profile ? <div className="flex flex-wrap items-center gap-1 border-b bg-muted/40 px-2 py-2">
+          {profile ? <div className="flex flex-wrap items-center gap-1 border-b bg-muted/40 px-2 py-1">
             <button type="button" className="flex min-w-0 flex-1 basis-[140px] items-center gap-1.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" disabled={searching} title={searching ? t('Clear filters to collapse groups.') : profile.name} aria-expanded={searching || !collapsed.includes(profile.id)} aria-controls={`group-${profile.id}`} onClick={() => collapse(profile.id)}>
               {searching || !collapsed.includes(profile.id) ? <ChevronDown className="size-4 shrink-0" /> : <ChevronRight className="size-4 shrink-0" />}
               <Folder className="size-4 shrink-0 text-muted-foreground" />
@@ -208,7 +214,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
             <Button variant="ghost" size="icon-sm" disabled={busy} title={t('Rename group {name}', { name: profile.name })} aria-label={t('Rename group {name}', { name: profile.name })} onClick={() => openGroup('rename', profile)}><Pencil /></Button>
             <Button variant="ghost" size="icon-sm" disabled={busy} title={t('Delete group {name}', { name: profile.name })} aria-label={t('Delete group {name}', { name: profile.name })} onClick={() => openGroup('remove', profile)}><Trash2 /></Button>
             </div>
-          </div> : state.profiles.length ? <h3 className="border-b bg-muted/40 px-3 py-2 text-sm font-medium">{t('Ungrouped')}</h3> : null}
+          </div> : state.profiles.length ? <h3 className="border-b bg-muted/40 px-2 py-1 text-sm font-medium">{t('Ungrouped')}</h3> : null}
           <div id={profile ? `group-${profile.id}` : undefined} hidden={!!profile && !searching && collapsed.includes(profile.id)}>
             {rules.map((rule) => renderRule(rule, visibleRules.findIndex((item) => item.id === rule.id)))}
             {profile && !rules.length ? <p className="p-3 text-xs text-muted-foreground">{t('No rules in this group. Use + to add one, or choose this group in a rule editor.')}</p> : null}
@@ -286,13 +292,36 @@ function DataSettings({ state, reload }: { state: IProxyAppState; reload: () => 
   };
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <Card>
+    <div className="grid items-start gap-2 md:grid-cols-2">
+      <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(2)]">
+        <CardHeader>
+          <CardTitle>{t("Portable configuration")}</CardTitle>
+          <CardDescription>{t("Export v2 state or import either a v1 or v2 backup.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={exportState}><Download data-icon="inline-start" />{t("Export")}</Button>
+          <Button variant="outline" render={<label htmlFor="import-state" />}>
+            <Upload data-icon="inline-start" />{t("Import")} </Button>
+          <Input id="import-state" className="hidden" type="file" accept="application/json" onChange={importState} />
+          <Button variant="ghost" onClick={exportRecovery}>{t("Export recovery backup")}</Button>
+          {incoming && counts ? <section aria-label={t("Import preview")} className="flex w-full flex-col gap-1.5 rounded-md border p-2">
+            <h3 className="font-medium">{t("Import preview")}</h3>
+            <p className="text-sm">{t("Nothing has been changed yet. Legacy backups are converted to v2.")}</p>
+            <Select value={merge ? 'merge' : 'replace'} onValueChange={(value) => setMerge(value === 'merge')}><SelectTrigger aria-label={t("Import mode")}><SelectValue>{merge ? t("Merge rules") : t("Replace configuration")}</SelectValue></SelectTrigger><SelectContent><SelectGroup><SelectItem value="merge">{t("Merge rules")}</SelectItem><SelectItem value="replace">{t("Replace configuration")}</SelectItem></SelectGroup></SelectContent></Select>
+            <p className="text-sm">{t('{added} added · {replaced} replaced · {removed} removed · {total} total', { ...counts })}</p>
+            {groupCounts ? <p className="text-sm">{t('{groups} groups · {paused} paused after import', groupCounts)}</p> : null}
+            <p className="text-xs text-muted-foreground">{merge ? t("Matching IDs are overwritten; current settings are retained and groups are merged.") : t("All current rules, settings and groups are replaced.")} {t("A local recovery backup is saved before applying; export it to restore through this same preview.")}</p>
+            <div className="flex gap-2"><Button disabled={busy} onClick={applyImport}>{t("Apply import")}</Button><Button variant="outline" disabled={busy} onClick={() => setIncoming(null)}>{t("Cancel import")}</Button></div>
+          </section> : null}
+          {message ? <p className="w-full text-sm text-muted-foreground">{translateError(message)}</p> : null}
+        </CardContent>
+      </Card>
+      <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(2)]">
         <CardHeader>
           <CardTitle>{t("Upgrade status")}</CardTitle>
           <CardDescription>{t("The v1 snapshot is retained for recovery but is no longer used.")}</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">{t("Schema")}</span>
             <Badge variant="secondary">v{state.schemaVersion}</Badge>
@@ -305,29 +334,6 @@ function DataSettings({ state, reload }: { state: IProxyAppState; reload: () => 
             <span className="text-sm text-muted-foreground">{t("Migrated")}</span>
             <span className="text-sm font-medium">{formatDate(state.migration.migratedAt)}</span>
           </div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("Portable configuration")}</CardTitle>
-          <CardDescription>{t("Export v2 state or import either a v1 or v2 backup.")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={exportState}><Download data-icon="inline-start" />{t("Export")}</Button>
-          <Button variant="outline" render={<label htmlFor="import-state" />}>
-            <Upload data-icon="inline-start" />{t("Import")} </Button>
-          <Input id="import-state" className="hidden" type="file" accept="application/json" onChange={importState} />
-          <Button variant="ghost" onClick={exportRecovery}>{t("Export recovery backup")}</Button>
-          {incoming && counts ? <section aria-label={t("Import preview")} className="flex w-full flex-col gap-3 rounded-lg border p-4">
-            <h3 className="font-medium">{t("Import preview")}</h3>
-            <p className="text-sm">{t("Nothing has been changed yet. Legacy backups are converted to v2.")}</p>
-            <Select value={merge ? 'merge' : 'replace'} onValueChange={(value) => setMerge(value === 'merge')}><SelectTrigger aria-label={t("Import mode")}><SelectValue>{merge ? t("Merge rules") : t("Replace configuration")}</SelectValue></SelectTrigger><SelectContent><SelectGroup><SelectItem value="merge">{t("Merge rules")}</SelectItem><SelectItem value="replace">{t("Replace configuration")}</SelectItem></SelectGroup></SelectContent></Select>
-            <p className="text-sm">{t('{added} added · {replaced} replaced · {removed} removed · {total} total', { ...counts })}</p>
-            {groupCounts ? <p className="text-sm">{t('{groups} groups · {paused} paused after import', groupCounts)}</p> : null}
-            <p className="text-xs text-muted-foreground">{merge ? t("Matching IDs are overwritten; current settings are retained and groups are merged.") : t("All current rules, settings and groups are replaced.")} {t("A local recovery backup is saved before applying; export it to restore through this same preview.")}</p>
-            <div className="flex gap-2"><Button disabled={busy} onClick={applyImport}>{t("Apply import")}</Button><Button variant="outline" disabled={busy} onClick={() => setIncoming(null)}>{t("Cancel import")}</Button></div>
-          </section> : null}
-          {message ? <p className="w-full text-sm text-muted-foreground">{translateError(message)}</p> : null}
         </CardContent>
       </Card>
     </div>
@@ -362,18 +368,18 @@ function App() {
     {error ? <Alert variant="destructive"><AlertTitle>{t("Unable to load")}</AlertTitle><AlertDescription>{translateError(error)}</AlertDescription></Alert> : null}
     <div className="flex min-h-0 flex-1">
       <nav aria-label={t("Workspace navigation")} className="flex w-16 shrink-0 flex-col gap-1 border-r bg-muted/30 p-2 lg:w-32">
-        <div className="-mx-2 -mt-2 mb-2 flex h-11 shrink-0 items-center justify-center gap-2 border-b px-3 lg:justify-start" title="Wireflip">
+        <div className="-mx-2 -mt-2 mb-1 flex h-9 shrink-0 items-center justify-center gap-2 border-b px-3 lg:justify-start" title="Wireflip">
           <BrandMark className="size-7 shrink-0" /><h1 className="sr-only text-sm font-semibold lg:not-sr-only">Wireflip</h1>
         </div>
-        <Button variant={view === 'rules' ? 'secondary' : 'ghost'} className="h-auto min-h-11 w-full flex-col gap-1 px-0 py-1.5 lg:min-h-9 lg:flex-row lg:justify-start lg:px-2" aria-label={t("Rules")} title={t("Rules")} aria-current={view === 'rules' ? 'page' : undefined} onClick={() => { if (view !== 'rules') navigate(() => setView('rules')); }}><ListFilter data-icon="inline-start" /><span className="min-w-0 text-xs lg:text-sm">{t("Rules")}</span></Button>
-        <Button variant={view === 'data' ? 'secondary' : 'ghost'} className="h-auto min-h-11 w-full flex-col gap-1 px-0 py-1.5 lg:min-h-9 lg:flex-row lg:justify-start lg:px-2" aria-label={t("Data & migration")} title={t("Data & migration")} aria-current={view === 'data' ? 'page' : undefined} onClick={() => { if (view !== 'data') navigate(() => setView('data')); }}><Database data-icon="inline-start" /><span className="min-w-0 text-xs lg:text-sm">{t("Data")}</span></Button>
+        <Button variant={view === 'rules' ? 'secondary' : 'ghost'} className="h-auto min-h-9 w-full flex-col gap-0.5 px-0 py-1 lg:min-h-8 lg:flex-row lg:justify-start lg:px-2" aria-label={t("Rules")} title={t("Rules")} aria-current={view === 'rules' ? 'page' : undefined} onClick={() => { if (view !== 'rules') navigate(() => setView('rules')); }}><ListFilter data-icon="inline-start" /><span className="min-w-0 text-xs lg:text-sm">{t("Rules")}</span></Button>
+        <Button variant={view === 'data' ? 'secondary' : 'ghost'} className="h-auto min-h-9 w-full flex-col gap-0.5 px-0 py-1 lg:min-h-8 lg:flex-row lg:justify-start lg:px-2" aria-label={t("Data & migration")} title={t("Data & migration")} aria-current={view === 'data' ? 'page' : undefined} onClick={() => { if (view !== 'data') navigate(() => setView('data')); }}><Database data-icon="inline-start" /><span className="min-w-0 text-xs lg:text-sm">{t("Data")}</span></Button>
         <div className="mt-auto pt-3"><AppearanceSettings /></div>
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="shrink-0 max-h-[45dvh] overflow-y-auto [&:has(>*)]:p-3"><UpgradeNotice onViewRules={() => navigate(() => setView('rules'))} onViewRecovery={() => navigate(() => setView('data'))} /></div>
         <div className="min-h-0 flex-1">
         {state ? view === 'rules' ? <ProxyRules state={state} reload={reload} navigate={navigate} onDirtyChange={setDirty} /> :
-          <section aria-label={t("Data management")} className="flex h-full min-h-0 flex-col"><WorkspaceHeader><h2 className="text-sm font-semibold">{t("Data & recovery")}</h2></WorkspaceHeader><div className="min-h-0 flex-1 overflow-y-auto p-4 lg:p-6"><div className="mx-auto max-w-5xl"><DataSettings state={state} reload={reload} /></div></div></section> :
+          <section aria-label={t("Data management")} className="flex h-full min-h-0 flex-col"><WorkspaceHeader><h2 className="text-sm font-semibold">{t("Data & recovery")}</h2></WorkspaceHeader><div className="min-h-0 flex-1 overflow-y-auto p-2 lg:p-3"><div className="mx-auto max-w-5xl"><DataSettings state={state} reload={reload} /></div></div></section> :
           <div className="flex h-full min-h-0 flex-col"><WorkspaceHeader><h2 className="text-sm font-semibold">{t(view === 'rules' ? 'Rules' : 'Data & recovery')}</h2></WorkspaceHeader><div className="min-h-0 flex-1 overflow-y-auto">{error ? <RecoveryPanel reload={reload} /> : <p className="p-6 text-sm text-muted-foreground">{t("Loading configuration…")}</p>}</div></div>}
         </div>
       </div>

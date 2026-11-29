@@ -748,9 +748,9 @@ test('keeps compact workspace actions accessible on desktop and narrow windows',
     await expect(list.getByRole('button', { name: 'New rule', exact: true })).toBeVisible();
     const header = control.locator('[data-workspace-header]');
     await expect(header.getByRole('heading', { name: 'Rules', exact: true })).toBeVisible();
-    expect((await header.boundingBox())!.height).toBe(44);
-    expect((await list.boundingBox())!.y).toBe(44);
-    expect((await list.boundingBox())!.height).toBe(756);
+    expect((await header.boundingBox())!.height).toBe(36);
+    expect((await list.boundingBox())!.y).toBe(36);
+    expect((await list.boundingBox())!.height).toBe(764);
     const settings = navigation.getByRole('button', { name: 'Settings', exact: true });
     expect((await settings.boundingBox())!.y).toBeGreaterThan(740);
     await list.getByRole('button', { name: 'New rule', exact: true }).click();

@@ -458,10 +458,10 @@ class FirefoxTests(unittest.TestCase):
         const group=document.querySelector('#rule-group').getBoundingClientRect();
         const language=document.querySelector('nav [aria-label="Settings"]').getBoundingClientRect();
         return {height:innerHeight,headerHeight:header.height,listTop:list.top,listHeight:list.height,editorTop:editor.top,languageTop:language.top,nameTop:name.top,groupTop:group.top,groupLeft:group.left,nameRight:name.right};''')
-        self.assertEqual(layout['headerHeight'], 44)
-        self.assertEqual(layout['listTop'], 44)
-        self.assertEqual(layout['listHeight'], layout['height'] - 44)
-        self.assertEqual(layout['editorTop'], 44)
+        self.assertEqual(layout['headerHeight'], 36)
+        self.assertEqual(layout['listTop'], layout['headerHeight'])
+        self.assertEqual(layout['listHeight'], layout['height'] - layout['headerHeight'])
+        self.assertEqual(layout['editorTop'], layout['headerHeight'])
         self.assertEqual(layout['nameTop'], layout['groupTop'])
         self.assertGreater(layout['groupLeft'], layout['nameRight'])
         self.assertEqual(self.js('return document.querySelector("[data-workspace-header] h2").textContent;'), 'Edited again')

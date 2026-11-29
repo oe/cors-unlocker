@@ -38,8 +38,7 @@ function EditorShell({ parts, onCopy, onDelete, headerTarget }: {
         {parts.dirty ? <Badge variant="outline">{t("Unsaved")}</Badge> : null}
       </div> : null}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-        <Switch aria-label={t("Rule enabled")} checked={parts.enabled} disabled={parts.pending} onCheckedChange={parts.setEnabled} />
-        <span className="text-xs text-muted-foreground">{parts.enabled ? t("Enabled") : t("Disabled")}</span>
+        <Switch title={t(parts.enabled ? "Enabled" : "Disabled")} aria-label={t("Rule enabled")} checked={parts.enabled} disabled={parts.pending} onCheckedChange={parts.setEnabled} />
         {onCopy || onDelete ? <Menu.Root>
           <Menu.Trigger render={<Button variant="ghost" size="icon-sm" aria-label={t('More actions')} title={t('More actions')} disabled={parts.pending} />}><MoreHorizontal /></Menu.Trigger>
           <Menu.Portal><Menu.Positioner sideOffset={6} align="end" className="z-50">
@@ -55,11 +54,11 @@ function EditorShell({ parts, onCopy, onDelete, headerTarget }: {
   return <section aria-label={t("Rule editor")} className="flex h-full min-h-0 min-w-0 flex-col">
     {headerTarget ? createPortal(header, headerTarget) : <WorkspaceHeader><div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{header}</div></WorkspaceHeader>}
     <Tabs value={section} onValueChange={setSection} className="min-h-0 flex-1 gap-0">
-      <div className="shrink-0 border-b px-3 py-1 lg:px-4"><TabsList variant="line" aria-label={t("Rule sections")} className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto [&_[role=tab]]:min-h-8 [&_[role=tab]]:flex-none">
+      <div className="shrink-0 border-b px-2 py-0.5 lg:px-3"><TabsList variant="line" aria-label={t("Rule sections")} className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto [&_[role=tab]]:min-h-8 [&_[role=tab]]:flex-none">
         <TabsTrigger value="match">{t("Match")}</TabsTrigger><TabsTrigger value="actions">{t("Actions")}</TabsTrigger><TabsTrigger value="test">{t("Test matching")}</TabsTrigger>
       </TabsList></div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl p-3 lg:p-4">
+        <div className="mx-auto w-full max-w-5xl p-2 lg:p-3">
           {parts.errorMessage}
           <TabsContent value="match">{parts.matchFields}</TabsContent>
           <TabsContent value="actions">{parts.actionFields}</TabsContent>
@@ -67,7 +66,7 @@ function EditorShell({ parts, onCopy, onDelete, headerTarget }: {
         </div>
       </div>
     </Tabs>
-    <footer className="shrink-0 border-t px-3 py-2 text-xs text-muted-foreground lg:px-4">
+    <footer className="shrink-0 border-t px-2 py-1 text-xs text-muted-foreground lg:px-4">
       {parts.groupPaused ? t('Group paused. This rule will not apply until the group is enabled.') : t("Enabled rules run automatically on matching pages.")}
     </footer>
   </section>;

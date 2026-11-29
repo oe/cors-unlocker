@@ -10,3 +10,22 @@ button,
 [role='tab'] {
   cursor: pointer;
 }
+
+.options-workspace {
+  --text-sm: 0.75rem;
+  --text-sm--line-height: 1rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+
+  [data-slot='input'], [data-slot='select-trigger'], #rule-group {
+    height: 28px;
+    font-size: 0.75rem;
+  }
+
+  [role='tabpanel'] {
+    [data-slot='field-group'], .grid { gap: 8px; }
+    [data-slot='field'] { gap: 3px; }
+    section { gap: 8px; }
+    section.border { padding: 8px; }
+  }
+}
