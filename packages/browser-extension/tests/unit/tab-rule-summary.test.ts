@@ -26,16 +26,16 @@ describe('toolbar and popup group summary', () => {
     expect(summarizeTabRules(state, 'https://any.example')).toEqual({ enabledRules: 0, pausedGroups: ['Global'], pausedRules: 1, sessionRules: 0 });
     expect(summarizeTabRules({ ...state, profiles: [] }, origin).sessionRules).toBe(1);
   });
-  it('shows OFF only when the paused group explains why no saved changes are active', () => {
+  it('retains the paused explanation when the paused group explains why no saved changes are active', () => {
     const summary = { pausedGroups: ['Staging'], pausedRules: 2, sessionRules: 0 };
-    expect(toolbarPresentation(origin, { tabId: 1, phase: 'disabled' }, 0, 'en', summary)).toMatchObject({ state: 'idle', badge: 'OFF' });
-    expect(toolbarPresentation(origin, { tabId: 1, phase: 'disabled' }, 1, 'en', summary)).toMatchObject({ state: 'rules', badge: '1' });
+    expect(toolbarPresentation(origin, { tabId: 1, phase: 'disabled' }, 0, 'en', summary)).toMatchObject({ state: 'idle', badge: '' });
+    expect(toolbarPresentation(origin, { tabId: 1, phase: 'disabled' }, 1, 'en', summary)).toMatchObject({ state: 'active', badge: '' });
     expect(toolbarPresentation(origin, { tabId: 1, phase: 'disabled' }, 0, 'en', { ...summary, sessionRules: 1 }).badge).toBe('…');
     expect(toolbarPresentation(origin, { tabId: 1, phase: 'disabled' }, 0, 'en', { ...summary, pausedRules: 0 }).badge).toBe('');
   });
   it('keeps temporary controls active while explaining paused groups', () => {
     const result = toolbarPresentation(origin, { tabId: 1, phase: 'connected', quickControls: { ...EMPTY_QUICK_CONTROLS, disableCache: true } }, 0, 'zh-CN', { pausedGroups: ['Staging'], pausedRules: 2, sessionRules: 1 });
-    expect(result).toMatchObject({ state: 'connected', badge: 'ON' });
+    expect(result).toMatchObject({ state: 'active', badge: 'REC' });
     expect(result.title).toContain('禁用缓存');
     expect(result.title).toContain('1 个分组已暂停');
     expect(result.title).not.toContain('等待连接');

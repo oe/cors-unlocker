@@ -459,7 +459,7 @@ test('updates the toolbar icon palette, native badge and tooltip for each tab', 
       actions: [{ type: 'setRequestHeaders', headers: { 'X-Toolbar': 'yes' } }],
     } } }));
     ids.push(saved.rule.id);
-    await expectState('rules', '1', [37, 99, 235], '1 persistent rules enabled');
+    await expectState('rules', '', [37, 99, 235], '1 persistent rules enabled');
     // Hold a real attach briefly so the connecting indicator can be observed.
     await worker.evaluate(() => {
       const native = chrome.debugger.attach.bind(chrome.debugger);
@@ -472,7 +472,7 @@ test('updates the toolbar icon palette, native badge and tooltip for each tab', 
     const starting = control.evaluate((id) => chrome.runtime.sendMessage({ type: 'enableAdvancedProxy', payload: { tabId: id } }), tabId);
     await expectState('connecting', '…', [180, 83, 9], 'Connecting…');
     expect((await starting).phase).toBe('connected');
-    await expectState('connected', 'ON', [21, 128, 61], 'Recording requests');
+    await expectState('rules', 'REC', [220, 38, 38], 'Recording requests');
     const update = (delayMs: number, enabled = true) => control.evaluate(({ tabId, delayMs, enabled }) => chrome.runtime.sendMessage({
       type: 'updateQuickControls', payload: { tabId, quickControls: {
         cors: enabled, credentials: enabled, disableCache: enabled, delayMs, failure: enabled,
@@ -489,9 +489,9 @@ test('updates the toolbar icon palette, native badge and tooltip for each tab', 
     // Explicitly started sessions keep recording when the last quick control is cleared.
     await update(0, false);
     await expect.poll(title).toBe('Wireflip\nRecording requests\n1 persistent rules enabled\nClick for rules and temporary changes');
-    await expectState('connected', 'ON', [21, 128, 61], 'Recording requests');
+    await expectState('rules', 'REC', [220, 38, 38], 'Recording requests');
     await control.evaluate((id) => chrome.runtime.sendMessage({ type: 'disableAdvancedProxy', payload: { tabId: id } }), tabId);
-    await expectState('rules', '1', [37, 99, 235], 'Saved rules active');
+    await expectState('rules', '', [37, 99, 235], 'Saved rules active');
     // A second attach fails through the native API, exercising the red error state.
     await control.evaluate((id) => chrome.debugger.attach({ tabId: id }, '1.3'), tabId);
     const failed = await control.evaluate((id) => chrome.runtime.sendMessage({ type: 'enableAdvancedProxy', payload: { tabId: id } }), tabId);
@@ -500,15 +500,18 @@ test('updates the toolbar icon palette, native badge and tooltip for each tab', 
     await control.evaluate(id => chrome.debugger.detach({ tabId: id }), tabId);
     await target.goto('http://other-toolbar.localhost:3000/');
     await expectState('idle', '', [100, 116, 139], '0 persistent rules enabled');
+    await control.evaluate(id => chrome.runtime.sendMessage({ type: 'enableAdvancedProxy', payload: { tabId: id } }), tabId);
+    await expectState('idle', 'REC', [220, 38, 38], 'Recording requests');
+    await control.evaluate(id => chrome.runtime.sendMessage({ type: 'disableAdvancedProxy', payload: { tabId: id } }), tabId);
     const mock = await control.evaluate(async () => chrome.runtime.sendMessage({ type: 'saveProxyRule', payload: { rule: {
       name: 'Toolbar parked mock', enabled: true,
       match: { initiatorOrigins: ['http://other-toolbar.localhost:3000'], urlPattern: '*' },
       actions: [{ type: 'mockResponse', status: 200, headers: {}, body: '{}' }],
     } } }));
     ids.push(mock.rule.id);
-    await expectState('rules', '1', [37, 99, 235], 'Saved rules active');
+    await expectState('rules', '', [37, 99, 235], 'Saved rules active');
     await target.goto('http://toolbar.localhost:3000/');
-    await expectState('rules', '1', [37, 99, 235], 'Saved rules active');
+    await expectState('rules', '', [37, 99, 235], 'Saved rules active');
     await control.evaluate(() => chrome.storage.local.set({ uiLanguage: 'zh-CN' }));
     await expect.poll(title).toContain('保存的规则正在生效');
     await expect.poll(title).toContain('1 条持久规则已启用');
@@ -1612,7 +1615,7 @@ test('disable cache bypasses real HTTP cache for one tab and restores it on stop
     await popup.goto(`chrome-extension://${extensionId}/src/popup/index.html?tabId=${tabId}`);
     await popup.getByRole('switch', { name: 'Disable cache', exact: true }).click();
     await expect(popup.getByRole('switch', { name: 'Disable cache', exact: true })).toBeChecked();
-    await expect.poll(toolbarBadge).toBe('ON');
+    await expect.poll(toolbarBadge).toBe('');
     await expect.poll(toolbarTitle).toBe('Wireflip\nTemporary changes active\nNot recording requests\nThis tab · temporary\n• Disable cache\n0 persistent rules enabled\nClick for rules and temporary changes');
     await control.evaluate(() => chrome.storage.local.set({ uiLanguage: 'zh-CN' }));
     await expect.poll(toolbarTitle).toContain('未开启请求记录\n当前页 · 临时\n• 禁用缓存');
@@ -2177,12 +2180,12 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     }
     await popup.goto(`chrome-extension://${extensionId}/src/popup/index.html?tabId=${tabId}`);
     await popup.setViewportSize({ width: 360, height: 800 });
-    await expect.poll(badge).toBe('2');
+    await expect.poll(title).toContain('2 persistent rules enabled');
     await expect(popup.getByText('Saved rules active', { exact: true })).toBeVisible();
     const groups = popup.getByRole('region', { name: 'Rule groups', exact: true });
     await expect(groups).toBeVisible();
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
-    await expect.poll(badge).toBe('OFF');
+    await expect.poll(title).toContain('Saved rules paused');
     await expect.poll(color).toEqual([100, 116, 139, 255]);
     await expect.poll(title).toContain('• Toolbar staging');
     await expect(popup.getByText('Saved rules paused', { exact: true })).toBeVisible();
@@ -2190,10 +2193,10 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     await expect(popup.getByText('Rules waiting for a tab session: 1', { exact: true })).toHaveCount(0);
     await popup.screenshot({ path: 'test-results/toolbar-groups-paused.png', fullPage: true });
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
-    await expect.poll(badge).toBe('2');
+    await expect.poll(title).toContain('2 persistent rules enabled');
     await expect(popup.getByText('Enabled rules run automatically on matching pages.', { exact: true })).toBeVisible();
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
-    await expect.poll(badge).toBe('OFF');
+    await expect.poll(title).toContain('Saved rules paused');
     // A persisted session error must be visible when the popup is opened, with a working retry.
     await worker.evaluate(() => {
       const native = chrome.debugger.attach.bind(chrome.debugger);
@@ -2208,12 +2211,12 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     await expect(popup.getByRole('alert')).toContainText('Connection fixture failure');
     await expect(popup.getByRole('button', { name: 'Retry rules', exact: true })).toBeVisible();
     await popup.getByRole('button', { name: 'Retry rules', exact: true }).click();
-    await expect.poll(badge).toBe('2');
+    await expect.poll(title).toContain('2 persistent rules enabled');
     expect(await send('getAdvancedProxyStatus', { tabId })).toMatchObject({ phase: 'connected', recording: false });
     await expect(popup.getByRole('alert')).toHaveCount(0);
     // Disabling the failed saved rule group must also clear its stale red state.
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
-    await expect.poll(badge).toBe('OFF');
+    await expect.poll(title).toContain('Saved rules paused');
     await worker.evaluate(() => {
       const native = chrome.debugger.attach.bind(chrome.debugger);
       chrome.debugger.attach = (async () => { chrome.debugger.attach = native; throw new Error('Second connection failure'); }) as typeof chrome.debugger.attach;
@@ -2221,24 +2224,24 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
     await expect.poll(badge).toBe('!');
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
-    await expect.poll(badge).toBe('OFF');
+    await expect.poll(title).toContain('Saved rules paused');
     await expect(popup.getByRole('alert')).toHaveCount(0);
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
-    await expect.poll(badge).toBe('2');
+    await expect.poll(title).toContain('2 persistent rules enabled');
     await popup.getByRole('button', { name: 'Start recording requests', exact: true }).click();
-    await expect.poll(badge).toBe('ON');
+    await expect.poll(badge).toBe('REC');
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
-    await expect.poll(badge).toBe('ON');
+    await expect.poll(badge).toBe('REC');
     await expect.poll(title).toContain('Paused groups: 1');
     await popup.getByRole('switch', { name: 'Disable cache', exact: true }).click();
     await expect.poll(title).toContain('• Disable cache');
     await popup.getByRole('button', { name: 'Stop recording requests', exact: true }).click();
-    await expect.poll(badge).toBe('OFF');
+    await expect.poll(title).toContain('Saved rules paused');
     await expect(popup.getByText('Saved rules paused', { exact: true })).toBeVisible();
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
-    await expect.poll(badge).toBe('2');
+    await expect.poll(title).toContain('2 persistent rules enabled');
     await popup.getByRole('switch', { name: 'Enable group Toolbar staging', exact: true }).click();
-    await expect.poll(badge).toBe('OFF');
+    await expect.poll(title).toContain('Saved rules paused');
     // Cancel stays usable while the original attach is waiting.
     await worker.evaluate(() => {
       const native = chrome.debugger.attach.bind(chrome.debugger);
@@ -2254,7 +2257,7 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     await expect.poll(() => worker.evaluate(() => typeof (self as any).__toolbarCancelGate.release)).toBe('function');
     await popup.getByRole('button', { name: 'Cancel connection', exact: true }).click();
     await worker.evaluate(() => { (self as any).__toolbarCancelGate.release(); });
-    await expect.poll(badge).toBe('OFF');
+    await expect.poll(title).toContain('Saved rules paused');
     await expect(popup.getByRole('button', { name: 'Start recording requests', exact: true })).toBeEnabled();
     expect((await send('getAdvancedProxyStatus', { tabId })).phase).toBe('disabled');
     await expect(popup.getByRole('alert')).toHaveCount(0);
@@ -2276,7 +2279,7 @@ test('keeps toolbar group hints and popup recovery actions in sync', async () =>
     expect(await send('getAdvancedProxyStatus', { tabId })).toMatchObject({ phase: 'error', recording: false });
     expect((await send('getProxyState', {})).profiles.find((profile: any) => profile.id === groupId).enabled).toBe(true);
     await popup.getByRole('button', { name: 'Retry rules', exact: true }).click();
-    await expect.poll(badge).toBe('2');
+    await expect.poll(title).toContain('2 persistent rules enabled');
     expect(await send('getAdvancedProxyStatus', { tabId })).toMatchObject({ phase: 'connected', recording: false });
   } finally {
     await worker.evaluate(() => { (self as any).__toolbarCancelGate?.release?.(); });

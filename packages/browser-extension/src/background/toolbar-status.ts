@@ -32,11 +32,11 @@ async function paint(presentation: ToolbarPresentation, tabId?: number): Promise
   const state = presentation.state;
   // Chrome resolves relative icon paths against the nested service worker URL.
   const path = Object.fromEntries(Object.entries(manifest.icons).map(([size, original]) =>
-    [size, state === 'rules' ? '/' + original : `/icon/${state}/${size}.png`]));
+    [size, state === 'active' ? '/' + original : `/icon/${state}/${size}.png`]));
   await Promise.all([
     browser.action.setIcon({ ...scope, path }),
     browser.action.setBadgeText({ ...scope, text: presentation.badge }),
-    browser.action.setBadgeBackgroundColor({ ...scope, color: TOOLBAR_COLORS[presentation.state] }),
+    browser.action.setBadgeBackgroundColor({ ...scope, color: presentation.badge === 'REC' ? TOOLBAR_COLORS.error : TOOLBAR_COLORS[state] }),
     browser.action.setTitle({ ...scope, title: presentation.title }),
   ]);
   if (tabId !== undefined && !removedTabs.has(tabId)) rendered.set(tabId, signature);

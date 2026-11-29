@@ -8,7 +8,7 @@ An enabled saved rule runs automatically on every supported page whose top-level
 
 Request recording is optional. Inspector Start recording includes additional traffic in its log; Stop recording clears this tab's temporary controls while saved rules keep running. Temporary CORS, delays, failures and cache bypass affect only their selected tab and are cleared on stop or navigation to another origin.
 
-The browser toolbar uses blue for enabled saved rules, green for recording or temporary changes, amber while preparing and red when browser execution needs attention. Counts describe enabled rules, not proof that a particular request changed.
+The toolbar icon is blue when saved rules or temporary changes are enabled for the current tab, and gray otherwise. A red **REC** badge appears while recording with either icon color. Amber **…** means preparing, and red **!** indicates an execution error. Hover for enabled rule counts and paused groups.
 
 ## Website and Playground
 

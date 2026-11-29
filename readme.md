@@ -51,7 +51,7 @@ Disable cache bypasses HTTP cache without clearing stored data or bypassing serv
 
 ## Toolbar status
 
-The toolbar follows each tab: gray when inactive, blue with the enabled saved-rule count, green **ON** while recording or applying temporary changes, amber **…** while preparing, and red **!** when execution needs attention. Gray **OFF** means relevant saved rules are paused by groups.
+The toolbar icon is blue when saved rules or temporary changes are enabled for the current tab, and gray otherwise. A red **REC** badge appears while recording with either icon color. Amber **…** means preparing, and red **!** indicates an execution error. Hover for enabled rule counts and paused groups.
 
 Hover for enabled counts, paused groups, applied temporary controls and errors. These describe configuration and execution state, not proof that a request changed. Click for group switches and temporary controls. **Retry rules** resumes saved execution without starting a recording; **Start recording requests** and **Stop recording requests** control optional recording.
 

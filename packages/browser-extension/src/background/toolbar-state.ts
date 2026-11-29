@@ -7,7 +7,7 @@ import type { Locale } from '@/common/locale';
 import { TEMPORARY_CORS_RULE_ID_BASE } from '@/common/session-dnr';
 import type { TabRuleSummary } from '@/common/tab-rule-summary';
 
-export const TOOLBAR_COLORS = { idle: '#64748b', rules: '#2563eb', connected: '#15803d', connecting: '#b45309', error: '#dc2626' } as const;
+export const TOOLBAR_COLORS = { idle: '#64748b', active: '#2563eb', connecting: '#b45309', error: '#dc2626' } as const;
 export type ToolbarState = keyof typeof TOOLBAR_COLORS;
 export interface ToolbarPresentation { state: ToolbarState; badge: string; title: string }
 
@@ -25,24 +25,24 @@ export function toolbarPresentation(url: string | undefined, status: IAdvancedPr
   } catch { return { state: 'idle', badge: '', title: `Wireflip\n${text('Select an HTTP or HTTPS tab.')}` }; }
   // A navigation can precede the engine's asynchronous detach notification.
   const phase = status.origin && status.origin !== origin ? 'disabled' : status.phase;
-  const recording = isRecordingRequests(status);
-  const automatic = phase === 'connected' && !recording && !(status.quickControls && hasActiveQuickControls(status.quickControls));
+  const recording = phase === 'connected' && isRecordingRequests(status);
+  const temporary = phase === 'connected' && status.quickControls && hasActiveQuickControls(status.quickControls);
   // A saved rule can compile to multiple native entries. Retain the native
   // fallback while installed entries are still being reconciled.
   persistentCount = summary?.enabledRules || persistentCount;
   const preparing = phase === 'connecting' || phase === 'disabled' && !!summary?.sessionRules;
   const state: ToolbarState = phase === 'error' ? 'error' : preparing ? 'connecting'
-    : automatic ? 'rules' : phase === 'connected' ? 'connected' : persistentCount > 0 ? 'rules' : 'idle';
+    : temporary || persistentCount > 0 ? 'active' : 'idle';
   const allPaused = state === 'idle' && !!summary?.pausedRules && !summary.sessionRules;
-  const heading = text(state === 'error' ? 'Rule execution needs attention' : state === 'connecting' ? 'Connecting…' : allPaused ? 'Saved rules paused'
-    : state === 'rules' ? 'Saved rules active' : state === 'connected' ? (recording ? 'Recording requests' : 'Temporary changes active') : 'Not recording requests');
+  const heading = text(state === 'error' ? 'Rule execution needs attention' : preparing ? 'Connecting…'
+    : recording ? 'Recording requests' : temporary ? 'Temporary changes active' : allPaused ? 'Saved rules paused'
+    : state === 'active' ? 'Saved rules active' : 'Not recording requests');
   const count = text('{count} persistent rules enabled').replace('{count}', String(persistentCount));
-  const badge = state === 'rules' ? (persistentCount > 99 ? '99+' : String(persistentCount))
-    : state === 'connected' ? 'ON' : state === 'connecting' ? '…' : state === 'error' ? '!' : allPaused ? 'OFF' : '';
+  const badge = recording ? 'REC' : preparing ? '…' : state === 'error' ? '!' : '';
   const details: string[] = [];
   // Report applied controls only; pending, failed and previous-origin sessions are inactive.
   if (phase === 'connected') {
-    if (!recording) details.push(text('Not recording requests'));
+    if (!recording && state === 'active') details.push(text('Not recording requests'));
     const controls = status.quickControls;
     const active: string[] = [];
     if (controls?.cors) active.push(text('CORS repair') + (controls.credentials ? ` · ${text('Allow credentials')}` : ''));

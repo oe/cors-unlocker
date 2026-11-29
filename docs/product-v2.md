@@ -121,10 +121,7 @@ and redirects become shortcuts by pinning named saved rules. Enabled saved rules
 matching supported pages independently of recording. Chrome offers a temporary Disable cache
 switch; Firefox hides this unsupported control. It does not clear browser data or bypass service workers.
 
-The toolbar reflects each tab: gray when inactive or all relevant groups are paused, blue with
-the enabled saved-rule count, green ON while recording or applying temporary changes, amber
-while preparing and red when execution needs attention. Its tooltip lists applied temporary controls,
-paused groups and errors. A count describes configuration, not proof of a changed request.
+The toolbar icon is blue when saved rules or temporary changes are enabled for the current tab, and gray otherwise. A red **REC** badge appears while recording with either icon color. Amber **…** means preparing, and red **!** indicates an execution error. Hover for enabled rule counts and paused groups.
 
 Stop recording clears temporary changes while saved rules keep running. Retry rules resumes
 execution without recording. Chrome may show its native debugging indicator for saved rules that

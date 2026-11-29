@@ -9,19 +9,19 @@ describe('toolbar state semantics', () => {
   it('shows idle for stopped tabs and blue for actual persistent browser rules', () => {
     expect(toolbarPresentation(url, { tabId: 1, phase: 'disabled' }, 0, 'en')).toMatchObject({ state: 'idle', badge: '' });
     expect(toolbarPresentation(url, { tabId: 1, phase: 'disabled' }, 2, 'en')).toEqual({
-      state: 'rules', badge: '2', title: 'Wireflip\nSaved rules active\n2 persistent rules enabled',
+      state: 'active', badge: '', title: 'Wireflip\nSaved rules active\n2 persistent rules enabled',
     });
-    expect(toolbarPresentation(url, { tabId: 1, phase: 'disabled' }, 120, 'en').badge).toBe('99+');
+    expect(toolbarPresentation(url, { tabId: 1, phase: 'disabled' }, 120, 'en').badge).toBe('');
   });
   it.each([
-    ['connected', 'ON', 'Recording requests'], ['connecting', '…', 'Connecting…'], ['error', '!', 'Rule execution needs attention'],
+    ['connected', 'REC', 'Recording requests'], ['connecting', '…', 'Connecting…'], ['error', '!', 'Rule execution needs attention'],
   ] as const)('shows %s without hiding independently active rules', (phase, badge, heading) => {
     const result = toolbarPresentation(url, { tabId: 1, phase, origin: new URL(url).origin }, 1, 'en');
-    expect(result).toEqual({ state: phase, badge, title: `Wireflip\n${heading}\n1 persistent rules enabled` });
+    expect(result).toEqual({ state: phase === 'connected' ? 'active' : phase, badge, title: `Wireflip\n${heading}\n1 persistent rules enabled` });
   });
   it('ignores a previous origin status and keeps unsupported tabs inactive', () => {
     const previous = { tabId: 1, phase: 'connected' as const, origin: 'https://other.example.test' };
-    expect(toolbarPresentation(url, previous, 1, 'en').state).toBe('rules');
+    expect(toolbarPresentation(url, previous, 1, 'en').state).toBe('active');
     for (const unsupported of [undefined, 'chrome://extensions', 'about:blank', 'file:///tmp/test.html']) {
       expect(toolbarPresentation(unsupported, previous, 1, 'en')).toEqual({ state: 'idle', badge: '', title: 'Wireflip\nSelect an HTTP or HTTPS tab.' });
     }
@@ -34,7 +34,7 @@ describe('toolbar state semantics', () => {
       tabId: 1, phase: 'connected', captureEnabled: false,
       quickControls: { ...EMPTY_QUICK_CONTROLS, disableCache: true },
     }, 0, 'zh-CN');
-    expect(result).toEqual({ state: 'connected', badge: 'ON', title: 'Wireflip\n临时修改正在生效\n未开启请求记录\n当前页 · 临时\n• 禁用缓存\n0 条持久规则已启用' });
+    expect(result).toEqual({ state: 'active', badge: '', title: 'Wireflip\n临时修改正在生效\n未开启请求记录\n当前页 · 临时\n• 禁用缓存\n0 条持久规则已启用' });
   });
   it('lists combined controls and capture independently of persistent rules', () => {
     expect(toolbarPresentation(url, {
@@ -75,11 +75,11 @@ it('reports saved runtime rules as preparing until execution is actually ready',
     state: 'connecting', badge: '…',
   });
   expect(toolbarPresentation(url, { tabId: 1, phase: 'connected', recording: false }, 0, 'en', summary)).toMatchObject({
-    state: 'rules', badge: '1',
+    state: 'active', badge: '',
   });
 });
 
 it('counts saved rules once even when a rule compiles to several browser entries', () => {
   const summary = { enabledRules: 1, sessionRules: 0, pausedRules: 0, pausedGroups: [] };
-  expect(toolbarPresentation(url, { tabId: 1, phase: 'disabled' }, 3, 'en', summary).badge).toBe('1');
+  expect(toolbarPresentation(url, { tabId: 1, phase: 'disabled' }, 3, 'en', summary).title).toContain('1 persistent rules enabled');
 });

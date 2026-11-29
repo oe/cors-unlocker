@@ -29,7 +29,7 @@ describe('event-driven toolbar updates', () => {
     for (const phase of ['connecting', 'connected', 'error', 'disabled'] as const) {
       statuses.set(1, { tabId: 1, phase });
       await toolbar.refreshToolbarTab(1);
-      const state = phase === 'disabled' ? 'idle' : phase;
+      const state = phase === 'disabled' || phase === 'connected' ? 'idle' : phase;
       const path = Object.fromEntries(Object.keys(manifest.icons).map(size => [size, `/icon/${state}/${size}.png`]));
       expect(action.setIcon).toHaveBeenLastCalledWith({ tabId: 1, path });
       expect(action.setIcon.mock.calls.at(-1)?.[0]).not.toHaveProperty('imageData');
@@ -38,9 +38,9 @@ describe('event-driven toolbar updates', () => {
     statuses.set(1, { tabId: 1, phase: 'disabled' });
     await toolbar.refreshToolbarTab(1);
     expect(action.setIcon).toHaveBeenLastCalledWith({ tabId: 1, path: Object.fromEntries(Object.entries(manifest.icons).map(([size, file]) => [size, "/" + file])) });
-    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '1' });
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '' });
   });
-  it('updates the tooltip when controls change while the green ON state stays the same', async () => {
+  it('updates the tooltip when controls change as recording and temporary changes vary', async () => {
     const status: IAdvancedProxyStatus = { tabId: 1, phase: 'connected', captureEnabled: false, quickControls: { ...EMPTY_QUICK_CONTROLS, disableCache: true } };
     statuses.set(1, status); await toolbar.refreshToolbarTab(1);
     expect(action.setTitle).toHaveBeenLastCalledWith({ tabId: 1, title: 'Wireflip\nTemporary changes active\nNot recording requests\nThis tab · temporary\n• Disable cache\n0 persistent rules enabled' });
@@ -50,14 +50,14 @@ describe('event-driven toolbar updates', () => {
     statuses.set(1, { ...status, captureEnabled: true, quickControls: { ...EMPTY_QUICK_CONTROLS } });
     await toolbar.refreshToolbarTab(1);
     expect(action.setTitle).toHaveBeenLastCalledWith({ tabId: 1, title: 'Wireflip\nRecording requests\n0 persistent rules enabled' });
-    expect(action.setBadgeText.mock.calls.map(([details]) => details.text)).toEqual(['ON', 'ON', 'ON']);
+    expect(action.setBadgeText.mock.calls.map(([details]) => details.text)).toEqual(['', 'REC', 'REC']);
   });
   it('returns to blue after stopping a connected tab while a persistent rule remains', async () => {
     vi.mocked(browser.declarativeNetRequest.getSessionRules).mockResolvedValue([{ id: 1, condition: { tabIds: [1] }, action: { type: 'block' } }]);
     statuses.set(1, { tabId: 1, phase: 'connected' }); await toolbar.refreshToolbarTab(1);
-    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: 'ON' });
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: 'REC' });
     statuses.set(1, { tabId: 1, phase: 'disabled' }); await toolbar.refreshToolbarTab(1);
-    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '1' });
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '' });
     expect(action.setBadgeBackgroundColor).toHaveBeenLastCalledWith({ tabId: 1, color: '#2563eb' });
     vi.mocked(browser.declarativeNetRequest.getSessionRules).mockResolvedValue([]); await toolbar.refreshToolbarTab(1);
     expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '' });
@@ -66,7 +66,7 @@ describe('event-driven toolbar updates', () => {
     vi.mocked(browser.tabs.query).mockResolvedValue([tab, { id: 2, url: 'https://other.example.test/' } as browser.Tabs.Tab]);
     statuses.set(1, { tabId: 1, phase: 'connected', origin: new URL(tab.url!).origin });
     await toolbar.refreshAllToolbar();
-    expect(action.setBadgeText).toHaveBeenCalledWith({ tabId: 1, text: 'ON' });
+    expect(action.setBadgeText).toHaveBeenCalledWith({ tabId: 1, text: 'REC' });
     expect(action.setBadgeText).toHaveBeenCalledWith({ tabId: 2, text: '' });
     expect(browser.storage.local.get).toHaveBeenLastCalledWith(['uiLanguage', 'proxyAppState']);
   });
@@ -94,7 +94,7 @@ describe('event-driven toolbar updates', () => {
     statuses.set(1, { tabId: 1, phase: 'connected' });
     const connected = toolbar.refreshToolbarTab(1);
     finish(); await connecting; await connected;
-    expect(action.setBadgeText.mock.calls.map(([details]) => details.text)).toEqual(['…', 'ON']);
+    expect(action.setBadgeText.mock.calls.map(([details]) => details.text)).toEqual(['…', 'REC']);
     expect(action.setTitle).toHaveBeenLastCalledWith({ tabId: 1, title: 'Wireflip\nRecording requests\n0 persistent rules enabled' });
   });
   it('recovers from native icon API failures without rejecting the proxy operation', async () => {
@@ -105,21 +105,21 @@ describe('event-driven toolbar updates', () => {
     expect(action.setIcon).toHaveBeenCalledTimes(2);
     expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '!' });
   });
-  it('refreshes paused group names and OFF independently from installed-rule counts', async () => {
+  it('refreshes paused group names and idle color independently from installed-rule counts', async () => {
     const state = migrateLegacyState([], {}, 1);
     state.rules = [{ id: 'header', name: 'Header', enabled: true, source: 'user', createdAt: 1, updatedAt: 1,
       match: { initiatorOrigins: ['https://app.example.test'], urlPattern: '*' }, actions: [{ type: 'setRequestHeaders', headers: { 'X-Test': 'yes' } }] }];
     state.profiles = [{ id: 'staging', name: 'Staging', enabled: false, ruleIds: ['header'] }];
     vi.mocked(browser.storage.local.get).mockResolvedValue({ uiLanguage: 'en', proxyAppState: state });
     await toolbar.refreshToolbarTab(1);
-    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: 'OFF' });
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '' });
     expect(action.setTitle.mock.calls.at(-1)?.[0].title).toContain('• Staging');
     state.profiles[0].name = 'Local';
     await toolbar.refreshAllToolbar();
     expect(action.setTitle.mock.calls.at(-1)?.[0].title).toContain('• Local');
     vi.mocked(browser.declarativeNetRequest.getSessionRules).mockResolvedValue([{ id: 9, condition: { tabIds: [1] }, action: { type: 'block' } }]);
     await toolbar.refreshToolbarTab(1);
-    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '1' });
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '' });
     expect(action.setBadgeBackgroundColor).toHaveBeenLastCalledWith({ tabId: 1, color: '#2563eb' });
   });
 
@@ -141,7 +141,7 @@ describe('event-driven toolbar updates', () => {
     const refreshed = toolbar.refreshToolbarTab(1);
     finish(); await Promise.all([first, invalidation, refreshed]);
     expect(action.setIcon).toHaveBeenCalledTimes(2);
-    expect(action.setBadgeText.mock.calls.map(([details]) => details.text)).toEqual(['ON', 'ON']);
+    expect(action.setBadgeText.mock.calls.map(([details]) => details.text)).toEqual(['REC', 'REC']);
   });
 
 });
