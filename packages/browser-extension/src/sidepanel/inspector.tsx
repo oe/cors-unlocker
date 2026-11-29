@@ -177,6 +177,7 @@ export function Inspector() {
       ? entries.filter((entry) => `${entry.method} ${entry.url} ${entry.status || ''}`.toLowerCase().includes(query))
       : entries;
   }, [entries, search]);
+  const enabledCount = siteRules.filter(rule => isRuleEnabled(rule, profiles)).length;
   const selected = filtered.find((entry) => entry.id === selectedId);
   const savedRule = rules.find((rule) => rule.id === verification?.ruleId);
   const tourRule = verification && tour?.ruleId === verification.ruleId ? verification : null;
@@ -351,7 +352,7 @@ export function Inspector() {
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0 text-xs text-muted-foreground">
         <span>{t(status?.recording ? 'Recording requests' : 'Not recording requests')}</span>
-        {siteRules.length > 0 && <span>{t('{count} persistent rules enabled', { count: siteRules.filter(rule => isRuleEnabled(rule, profiles)).length })}</span>}
+        {view !== 'rules' && siteRules.length > 0 && <span>{t('{count} persistent rules enabled', { count: enabledCount })}</span>}
         <Button ref={tourTrigger} size="xs" variant="ghost" className="ml-auto" disabled={tabId === null} aria-pressed={!!tour} onClick={() => {
           if (tour) { closeTour(); return; }
           setView('requests'); setSearch(''); setSelectedId(null);
@@ -498,7 +499,10 @@ export function Inspector() {
       <TabsContent value="rules">
       <section aria-label={t("Rules for this site")} className="min-w-0">
       <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(1.5)]">
-        <CardHeader className="flex flex-wrap items-center justify-between gap-1"><CardTitle>{t("Rules for this site")}</CardTitle><Button size="sm" variant="outline" onClick={() => browser.runtime.openOptionsPage()}>{t('Manage rules')}<ExternalLink /></Button></CardHeader>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-1">
+          <CardTitle aria-live="polite">{t('{enabled} enabled · {disabled} disabled', { enabled: enabledCount, disabled: siteRules.length - enabledCount })}</CardTitle>
+          <Button size="xs" variant="ghost" onClick={() => browser.runtime.openOptionsPage()}>{t('Manage rules')}<ExternalLink /></Button>
+        </CardHeader>
         <CardContent className="flex flex-col gap-1.5">
           <RuleGroupControls profiles={profiles} rules={siteRules} busy={busy} toggle={(profile, enabled) => {
             setBusy(true); setMessage(null);
@@ -508,26 +512,37 @@ export function Inspector() {
           }} />
           <Button variant="outline" disabled={tabId === null} onClick={() => setDraft({ ...EMPTY_DRAFT, origins: origin })}><Plus data-icon="inline-start" />{t("New rule for this site")}</Button>
           {!siteRules.length ? <><p className="text-sm text-muted-foreground">{t("No rules for this site yet.")}</p><Button variant="outline" onClick={() => setView('requests')}>{t('Start from a request')}</Button></> : null}
-          {siteRules.map((rule) => <section key={rule.id} aria-label={rule.name} className="flex flex-col gap-1 rounded-lg border p-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Button size="sm" variant="ghost" className="min-w-0 justify-start" onClick={() => setDraft(draftFromRule(rule, profiles))}><span className="truncate">{rule.name}</span></Button>
-              <Switch checked={rule.enabled} disabled={busy || ruleGroup(rule.id, profiles)?.enabled === false} aria-label={t('Enable {name}', { name: rule.name })} onCheckedChange={(enabled) => void toggleRule(rule, enabled)} />
-            </div>
-            <p className="break-all text-xs text-muted-foreground">{rule.match.methods?.join(', ') || t("All methods")} · {rule.match.urlPattern}</p>
-            <div className="flex flex-wrap gap-1">
-              <Badge variant="outline">{t(ruleGroup(rule.id, profiles)?.enabled === false ? 'Group paused' : !rule.enabled ? 'Disabled' : needsProxy(rule) && status?.phase !== 'connected' ? 'Preparing enabled rules' : 'Enabled · matching pages')}</Badge>
-              <Badge variant="secondary">{t('{count} recorded matches', { count: entries.filter((entry) => entry.matchedRuleIds.includes(rule.id)).length })}</Badge>
-            </div>
-          </section>)}
+          <div className="divide-y">{siteRules.map(rule => {
+            const paused = ruleGroup(rule.id, profiles)?.enabled === false;
+            const enabled = rule.enabled && !paused;
+            const pattern = rule.match.urlPattern;
+            const displayPattern = origin && pattern.startsWith(origin + '/') ? pattern.slice(origin.length) : pattern;
+            const editLabel = t('Edit {name}', { name: rule.name });
+            const note = paused ? t('Group paused') : enabled && needsProxy(rule) && status?.phase !== 'connected' ? t('Preparing enabled rules') : '';
+            return <section key={rule.id} aria-label={rule.name} className="flex items-center gap-2 py-1">
+              <button type="button" className="group flex min-w-0 flex-1 items-center gap-1 rounded-sm text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                aria-label={editLabel} onClick={() => setDraft(draftFromRule(rule, profiles))}>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium" title={rule.name}>{rule.name}</span>
+                  <span className="block truncate text-muted-foreground" title={rule.match.urlPattern}>{rule.match.methods?.join(', ') || t('All methods')} · {displayPattern}</span>
+                  {note && <span className="block text-muted-foreground">{note}</span>}
+                </span>
+                <span className="px-1 text-primary group-hover:underline">{t('Edit')}</span>
+              </button>
+              <Switch className="mr-1 after:-inset-x-1" checked={enabled} disabled={busy || paused}
+                aria-label={t('Enable {name}', { name: rule.name })} title={note || t(enabled ? 'Enabled' : 'Disabled')} onCheckedChange={value => void toggleRule(rule, value)} />
+            </section>;
+          })}</div>
         </CardContent>
       </Card>
       </section>
       </TabsContent>
       </Tabs>
-      <RuleDialog guide={step === 5 ? coach : undefined} profiles={profiles} key={draft?.id || (draft ? 'new' : 'closed')} draft={draft} onOpenChange={(open) => { if (!open) setDraft(null); }} onSaved={async (rule) => { if (rule) {
+      <RuleDialog guide={step === 5 ? coach : undefined} profiles={profiles} key={draft?.id || (draft ? 'new' : 'closed')} draft={draft} onOpenChange={(open) => { if (!open) setDraft(null); }} onSaved={async (rule) => { if (rule && view === 'requests') {
         setVerification({ ruleId: rule.id, since: Date.now() });
         if (tour?.editing) setTour(rule.enabled && rule.actions.some(action => action.type === 'delay' && action.milliseconds > 0) ? { ruleId: rule.id, verifyByReload: tour.action?.reload } : null);
-      } setView('requests'); setMessage(null); await sync(); }} />
+      } else setVerification(null);
+      setMessage(null); await sync(); }} />
     </main>
   );
 }

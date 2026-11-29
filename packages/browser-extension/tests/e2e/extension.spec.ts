@@ -1091,7 +1091,10 @@ test('controls site rules inline and verifies actual request effects', async () 
   await expect(panel.getByText(/HTTP 201;.*server not contacted/)).toBeVisible();
   await panel.screenshot({ path: '/tmp/wireflip-site-controls-mock.png', fullPage: true });
   await panel.getByRole('tab', { name: /^Rules \(/ }).click();
+  const summary = panel.getByText(/^\d+ enabled · \d+ disabled$/);
+  const [enabled, disabled] = (await summary.innerText()).match(/\d+/g)!.map(Number);
   await panel.getByRole('switch', { name: 'Enable Console mock QA' }).click();
+  await expect(summary).toHaveText(`${enabled - 1} enabled · ${disabled + 1} disabled`);
   await panel.getByRole('tab', { name: /^Requests \(/ }).click();
   await expect.poll(async () => (await fetchHealth()).body.data?.status).toBe('healthy');
   await panel.getByRole('button', { name: /GET.*console.localhost:3000\/health/ }).first().click();
@@ -1099,12 +1102,12 @@ test('controls site rules inline and verifies actual request effects', async () 
   await expect(panel.locator('div').filter({ hasText: /^Console mock QARule is disabled$/ })).toBeVisible();
   // Edit within the same side-panel dialog, then verify the next real response.
   await panel.getByRole('tab', { name: /^Rules \(/ }).click();
-  await panel.getByRole('button', { name: 'Console mock QA', exact: true }).first().click();
+  await panel.getByRole('button', { name: 'Edit Console mock QA', exact: true }).click();
   await expect(panel.getByRole('heading', { name: 'Edit proxy rule' })).toBeVisible();
   await panel.getByLabel('HTTP status', { exact: true }).fill('202');
   await panel.getByLabel('Response body', { exact: true }).fill('{"source":"edited"}');
   await panel.getByRole('button', { name: 'Save rule', exact: true }).click();
-  await panel.getByRole('tab', { name: /^Rules \(/ }).click();
+  await expect(panel.getByRole('tab', { name: /^Rules \(/ })).toHaveAttribute('aria-selected', 'true');
   await panel.getByRole('switch', { name: 'Enable Console mock QA' }).click();
   await panel.getByRole('tab', { name: /^Requests \(/ }).click();
   await expect.poll(fetchHealth).toEqual({ status: 202, body: { source: 'edited' } });

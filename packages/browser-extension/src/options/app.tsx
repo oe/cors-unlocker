@@ -129,6 +129,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
     { profile: undefined, rules: filtered.filter((rule) => !groupsByRule.get(rule.id)) },
   ].filter((section) => section.rules.length || (!searching && section.profile));
   const visibleRules = sections.filter(({ profile }) => !profile || searching || !collapsed.includes(profile.id)).flatMap(({ rules }) => rules);
+  const enabledCount = state.rules.filter(rule => rule.enabled && groupsByRule.get(rule.id)?.enabled !== false).length;
   const renderRule = (rule: IProxyRule, index: number) => <div key={rule.id} className={cn('flex items-start gap-2 border-b px-3 py-2', draft?.id === rule.id && 'bg-muted')}>
           <button type="button" data-rule-select={rule.id} aria-label={t('Edit {name}', { name: rule.name })} aria-current={draft?.id === rule.id ? 'true' : undefined}
             className="flex min-w-0 flex-1 flex-col gap-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -142,9 +143,9 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
             }}>
             <span className="w-full truncate text-sm font-medium">{rule.name}</span>
             <span className="w-full truncate font-mono text-xs text-muted-foreground" title={rule.match.urlPattern}>{rule.match.urlPattern}</span>
-            <span className="w-full truncate text-xs text-muted-foreground" title={rule.match.initiatorOrigins.join(', ')}>{rule.actions.map((action) => t(ACTION_LABELS[action.type])).join(' · ')} · {groupsByRule.get(rule.id)?.enabled === false ? t('Group paused') : !rule.enabled ? t('Disabled') : t('Enabled')}</span>
+            <span className="w-full truncate text-xs text-muted-foreground" title={rule.match.initiatorOrigins.join(', ')}>{rule.actions.map((action) => t(ACTION_LABELS[action.type])).join(' · ')}{groupsByRule.get(rule.id)?.enabled === false && ' · ' + t('Group paused')}</span>
           </button>
-          <Switch checked={rule.enabled} disabled={busy || groupsByRule.get(rule.id)?.enabled === false} aria-label={t('Toggle {name}', { name: rule.name })} onCheckedChange={(enabled) => toggle(rule, enabled)} />
+          <Switch checked={rule.enabled && groupsByRule.get(rule.id)?.enabled !== false} disabled={busy || groupsByRule.get(rule.id)?.enabled === false} aria-label={t('Toggle {name}', { name: rule.name })} onCheckedChange={(enabled) => toggle(rule, enabled)} />
         </div>;
   const welcome = (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
@@ -191,7 +192,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
           </div>
         </details>
         {actionFilter !== 'all' || resourceFilter !== 'all' ? <Button variant="ghost" size="xs" className="w-fit" onClick={() => { setActionFilter('all'); setResourceFilter('all'); }}>{t('Clear filter')}</Button> : null}
-        <div className="flex justify-between text-xs text-muted-foreground"><span>{t('{shown} of {total} rules', { shown: filtered.length, total: state.rules.length })}</span><span>{t("↑ ↓ to navigate")}</span></div>
+        <div className="flex justify-between text-xs text-muted-foreground"><span aria-live="polite">{t('{enabled} enabled · {disabled} disabled', { enabled: enabledCount, disabled: state.rules.length - enabledCount })}</span>{searching && <span>{t('{shown} of {total} rules', { shown: filtered.length, total: state.rules.length })}</span>}</div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("Rules")}>
         {sections.map(({ profile, rules }) => <section key={profile?.id || 'ungrouped'} aria-label={profile?.name || t('Ungrouped')}>
