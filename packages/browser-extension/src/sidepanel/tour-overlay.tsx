@@ -37,7 +37,8 @@ export function TourOverlay({ step, targetId, children }: { step: number; target
         const l = box.left - 2, t = box.top - 2, b = box.bottom + 2, right = box.right + 2;
         light.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${right}px ${t}px, ${right}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`;
       }
-      const below = step !== 5 && (box.bottom + tip.offsetHeight + 10 <= innerHeight - 6 || box.top < tip.offsetHeight + 16);
+      const preferAbove = step === 3 && box.top >= tip.offsetHeight + 16;
+      const below = !preferAbove && step !== 5 && (box.bottom + tip.offsetHeight + 10 <= innerHeight - 6 || box.top < tip.offsetHeight + 16);
       if (step !== 5) {
         const top = below ? box.bottom + 10 : box.top - tip.offsetHeight - 10;
         tip.style.top = Math.max(6, Math.min(innerHeight - tip.offsetHeight - 6, top)) + 'px';

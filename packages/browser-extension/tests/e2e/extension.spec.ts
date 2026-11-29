@@ -1683,13 +1683,14 @@ test('guides a visitor through a real request and verifies the saved delay', asy
     const trigger = () => page.getByRole('link', { name: 'Search' }).click();
     await panel.getByRole('button', { name: 'Quick tour' }).click();
     await panel.locator('button[data-tour-target=true]').click();
-    await expect(hint).toContainText('2/7');
+    await expect(hint).toContainText('2/8');
     await expect(hint.getByRole('button', { name: 'Back to page' })).toHaveCount(0);
     const polls = panel.getByRole('button', { name: /GET .*\/poll ·/, includeHidden: true });
     await expect.poll(() => polls.count()).toBeGreaterThanOrEqual(2);
-    await expect(hint).toContainText('2/7');
+    await expect(hint).toContainText('2/8');
     await trigger();
-    await expect(hint).toContainText('3/7');
+    await expect(hint).toContainText('3/8');
+    await expect.poll(() => polls.count()).toBeGreaterThanOrEqual(2);
     await expect(panel.locator('button[data-tour-target=true]').first()).toContainText('Matches the link you clicked');
     await expect(panel.locator('button[data-tour-target=true]').filter({ hasText: '/poll' })).toHaveCount(0);
     await expect(hint.getByRole('button')).toHaveCount(1);
@@ -1697,19 +1698,21 @@ test('guides a visitor through a real request and verifies the saved delay', asy
     await expect(panel.locator('[aria-label="Recent activity"] button').first()).toHaveAttribute('data-tour-target', 'true');
     await expect(panel.locator('[aria-label="Recent activity"] button[data-tour-target=true]')).toHaveCount(1);
     await panel.getByRole('button').filter({ hasText: 'Matches the link you clicked' }).click();
-    await expect(hint).toContainText('4/7');
+    await expect(hint).toContainText('4/8');
     await panel.locator('button[data-tour-target=true]').click();
-    await expect(hint).toContainText('5/7');
+    await expect(hint).toContainText('5/8');
     await panel.getByRole('spinbutton', { name: 'Delay in milliseconds' }).fill('800');
     await panel.getByRole('button', { name: 'Save rule' }).click();
-    await expect(hint).toContainText('6/7');
+    await expect(hint).toContainText('6/8');
     await page.evaluate(async () => { await fetch('/api/search'); });
     await expect(hint).toContainText('Repeat the same action');
     await expect(hint.getByRole('button', { name: 'Back to page' })).toHaveCount(0);
     await trigger();
     await expect(hint).toContainText('Delay applied');
     await expect.poll(async () => Number((await page.locator('output').innerText()).split(' ')[1])).toBeGreaterThanOrEqual(780);
-    await panel.getByRole('button', { name: 'Disable this rule' }).click();
+    await panel.getByRole('tab', { name: /^Rules/ }).click();
+    await expect(hint).toContainText('8/8');
+    await panel.getByRole('switch', { name: /^Enable Delay/ }).click();
     await expect(hint).toHaveCount(0);
   } finally {
     await panel.close(); await page.close(); server.closeAllConnections(); server.close();
@@ -1728,7 +1731,7 @@ test('finishes the tour by reloading a static document with no Fetch or XHR', as
     await panel.getByRole('button', { name: 'Quick tour' }).click();
     const target = panel.locator('[data-tour-target="true"]');
     const checkArrow = async (step: number, label: string) => {
-      await expect(hint).toContainText(`${step}/7`);
+      await expect(hint).toContainText(`${step}/8`);
       await expect(target).toHaveAccessibleName(label);
       await expect.poll(() => hint.evaluate(tip => {
         const spot = document.querySelector('[data-tour-target="true"]')!.getBoundingClientRect();
@@ -1749,7 +1752,7 @@ test('finishes the tour by reloading a static document with no Fetch or XHR', as
     await checkArrow(2, 'Reload this page');
     await expect(hint.getByRole('button', { name: 'Reload this page' })).toHaveCount(0);
     await panel.getByRole('button', { name: 'Reload this page' }).click();
-    await expect(hint).toContainText('3/7');
+    await expect(hint).toContainText('3/8');
     await panel.getByRole('button', { name: 'GET ' + url + ' · 200' }).first().click();
     await panel.getByRole('button', { name: 'Delay', exact: true }).click();
     await checkArrow(5, 'Save rule');
@@ -1757,8 +1760,20 @@ test('finishes the tour by reloading a static document with no Fetch or XHR', as
     await panel.getByRole('button', { name: 'Save rule' }).click();
     await panel.getByRole('button', { name: 'Reload this page' }).click();
     await expect(hint).toContainText('Delay applied');
-    await panel.getByRole('button', { name: 'Disable this rule' }).click();
+    await panel.getByRole('tab', { name: /^Rules/ }).click();
+    await expect(hint).toContainText('8/8');
+    await panel.getByRole('switch', { name: /^Enable Delay/ }).click();
     await expect(hint).toHaveCount(0);
+    await expect(panel.getByRole('switch', { name: /^Enable Delay/ })).not.toBeChecked();
+    await panel.getByRole('tab', { name: /^Requests/ }).click();
+    await panel.getByRole('button', { name: 'Delay', exact: true }).click();
+    await expect(panel.getByRole('spinbutton', { name: 'Delay in milliseconds' })).toHaveValue('250');
+    await panel.getByRole('spinbutton', { name: 'Delay in milliseconds' }).fill('100');
+    await panel.getByRole('button', { name: 'Save rule' }).click();
+    await panel.getByRole('tab', { name: /^Rules/ }).click();
+    await expect(panel.getByRole('switch', { name: /^Enable Delay/ })).toHaveCount(1);
+    await expect(panel.getByRole('switch', { name: /^Enable Delay/ })).toBeChecked();
+
   } finally {
     await panel.close(); await site.close();
   }
