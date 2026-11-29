@@ -139,6 +139,7 @@ export function RuleEditorForm({
   const [advancedJsonOpen, setAdvancedJsonOpen] = useState(false);
   const [actionJsonReveal, setActionJsonReveal] = useState(0);
   const [baseline, setBaseline] = useState(JSON.stringify(draft || EMPTY_DRAFT));
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [testUrl, setTestUrl] = useState('');
   const [testOrigin, setTestOrigin] = useState('');
@@ -257,6 +258,22 @@ export function RuleEditorForm({
     }
   };
 
+
+  const deleteRule = async () => {
+    if (!draft?.id || pending) return;
+    setPending(true);
+    try {
+      const result = await browser.runtime.sendMessage({ type: 'deleteProxyRule', payload: { id: draft.id } });
+      if (!result?.success) throw new Error(result?.error || 'Unable to update rules.');
+      await onSaved();
+      onOpenChange(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to update rules.');
+    } finally {
+      setConfirmDelete(false);
+      setPending(false);
+    }
+  };
 
   const matchFields = <FieldGroup>
           <FieldGroup className={cn(renderWorkspace && profiles && 'grid gap-4 @xl/field-group:grid-cols-2')}>
@@ -395,9 +412,15 @@ export function RuleEditorForm({
           {errorMessage}
           </div>
           {guide}
-          <DialogFooter className="shrink-0 flex-row justify-end"><Button variant="outline" disabled={pending} onClick={requestClose}>{t("Cancel")}</Button><Button data-tour-target={!!guide} disabled={pending} onClick={save}>{pending ? t("Saving…") : t("Save rule")}</Button></DialogFooter>
+          <DialogFooter className="shrink-0 flex-row justify-end">
+            {draft?.id && !guide && <Button className="mr-auto text-destructive" variant="ghost" disabled={pending} onClick={() => setConfirmDelete(true)}>{t("Delete rule")}</Button>}
+            <Button variant="outline" disabled={pending} onClick={requestClose}>{t("Cancel")}</Button><Button data-tour-target={!!guide} disabled={pending} onClick={save}>{pending ? t("Saving…") : t("Save rule")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>}
+    {confirmDelete && <Dialog open onOpenChange={open => { if (!open && !pending) setConfirmDelete(false); }}><DialogContent>
+      <DialogHeader><DialogTitle>{t("Delete proxy rule?")}</DialogTitle><DialogDescription>{t('Delete {name} and its unsaved edits? This cannot be undone.', { name: draft?.name || '' })}</DialogDescription></DialogHeader>
+      <DialogFooter><Button variant="outline" disabled={pending} onClick={() => setConfirmDelete(false)}>{t("Cancel")}</Button><Button variant="destructive" disabled={pending} onClick={deleteRule}>{t("Delete rule")}</Button></DialogFooter>
+    </DialogContent></Dialog>}
     <Dialog open={discard} onOpenChange={setDiscard}><DialogContent>
       <DialogHeader><DialogTitle>{t("Discard unsaved changes?")}</DialogTitle><DialogDescription>{t("Your edits have not been saved.")}</DialogDescription></DialogHeader>
       <DialogFooter><Button variant="outline" onClick={() => setDiscard(false)}>{t("Keep editing")}</Button><Button variant="destructive" onClick={() => { setDiscard(false); onDirtyChange?.(false); onOpenChange(false); }}>{t("Discard changes")}</Button></DialogFooter>

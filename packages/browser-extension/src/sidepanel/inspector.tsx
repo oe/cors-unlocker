@@ -360,7 +360,7 @@ export function Inspector() {
   };
 
   return (
-    <main className="flex min-h-screen flex-col gap-1 bg-background px-1.5 py-1 text-foreground">
+    <main className="flex h-dvh min-h-64 flex-col gap-1 bg-background px-1.5 py-1 text-foreground">
       <header className="sticky top-0 z-10 flex items-center justify-between gap-1.5 bg-background">
         <div className="flex min-w-0 items-center gap-2">
           <BrandMark />
@@ -377,7 +377,7 @@ export function Inspector() {
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0 text-xs text-muted-foreground">
         <span>{t(status?.recording ? 'Recording requests' : 'Not recording requests')}</span>
-        {view !== 'rules' && siteRules.length > 0 && <span>{t('{count} persistent rules enabled', { count: enabledCount })}</span>}
+        {siteRules.length > 0 && <span>{t('{count} persistent rules enabled', { count: enabledCount })}</span>}
         <Button ref={tourTrigger} size="xs" variant="ghost" className="ml-auto" disabled={tabId === null} aria-pressed={!!tour} onClick={() => {
           if (tour) { closeTour(); return; }
           setView('requests'); setSearch(''); setSelectedId(null);
@@ -402,6 +402,11 @@ export function Inspector() {
           {!targetError && siteRules.some(rule => isRuleEnabled(rule, profiles) && needsProxy(rule)) ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void retryRules()}>{t('Retry rules')}</Button> : null}
         </Alert>
       ) : null}
+      {message ? <Alert><AlertDescription>{translateError(message)}</AlertDescription></Alert> : null}
+
+      <Tabs className="min-h-40 flex-1 gap-1.5" value={view} onValueChange={value => { setView(value); if (value !== 'requests' && step !== 7) setTour(null); }}>
+      <TabsList variant="line" className="w-full shrink-0"><TabsTrigger value="requests">{t('Requests')} ({entries.length})</TabsTrigger><TabsTrigger value="rules" data-tour-target={step === 7}>{t('Rules')} ({siteRules.length})</TabsTrigger></TabsList>
+      <TabsContent value="requests" className="flex min-h-0 flex-col gap-1.5 overflow-y-auto">
       {savedRule && !verification?.guided && !tour && view === 'requests' ? <Alert role="status"><AlertTitle>{savedRule.name}</AlertTitle><AlertDescription className="text-wrap [&_p:not(:last-child)]:mb-2">
         <p>{t(ruleGroup(savedRule.id, profiles)?.enabled === false ? 'Group paused. This rule will not apply until the group is enabled.' : verificationMessage(savedRule, status?.phase === 'connected', verifiedRequest, hasNewRequests))}</p>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -411,11 +416,6 @@ export function Inspector() {
           <Button size="sm" variant="ghost" onClick={() => { setVerification(null); if (tourRule) setTour(null); }}>{t('Dismiss')}</Button>
         </div>
       </AlertDescription></Alert> : null}
-      {message ? <Alert><AlertDescription>{translateError(message)}</AlertDescription></Alert> : null}
-
-      <Tabs className="gap-1.5" value={view} onValueChange={value => { setView(value); if (value !== 'requests' && step !== 7) setTour(null); }}>
-      <TabsList variant="line" className="w-full"><TabsTrigger value="requests">{t('Requests')} ({entries.length})</TabsTrigger><TabsTrigger value="rules" data-tour-target={step === 7}>{t('Rules')} ({siteRules.length})</TabsTrigger></TabsList>
-      <TabsContent value="requests" className="flex flex-col gap-1.5">
       {(status?.recording || entries.length > 0 || search) && <div className="flex flex-wrap items-center gap-1">
         {status?.recording && tabId !== null && <Button size="icon-sm" variant="ghost" data-tour-target={step === 2 || step === 6} aria-label={t('Reload this page')} title={t('Reload this page')} disabled={busy} onClick={() => void reloadPage()}><RotateCw /></Button>}
         {(entries.length > 0 || search) && <>
@@ -428,7 +428,7 @@ export function Inspector() {
       </div>}
       {!tour && !selected && filtered.length > 0 && <p className="text-xs text-muted-foreground">{t("Select a request to mock its response or change its behavior.")}</p>}
 
-      <ScrollArea className={selected ? 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-32' : 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-[45vh]'} aria-label={t('Recent activity')}>
+      <ScrollArea className="min-h-10 shrink rounded-lg border overflow-hidden" aria-label={t('Recent activity')}>
         {visibleEntries.length > 0 ? (
           <div key="activity-rows" className="flex flex-col">
             {visibleEntries.map((entry) => {
@@ -463,7 +463,7 @@ export function Inspector() {
 
 
       {selected ? (
-        <div ref={requestDetail} className="scroll-mt-16">
+        <div ref={requestDetail} className="max-h-[60%] shrink-0 overflow-y-auto">
         <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(1.5)]">
           <CardHeader>
             <CardTitle className="break-all text-xs">{selected.method} {selected.url}</CardTitle>
@@ -521,7 +521,7 @@ export function Inspector() {
         </div>
       ) : null}
       </TabsContent>
-      <TabsContent value="rules">
+      <TabsContent value="rules" className="min-h-0 overflow-y-auto">
       <section aria-label={t("Rules for this site")} className="min-w-0">
       <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(1.5)]">
         <CardHeader className="flex flex-wrap items-center justify-between gap-1">
