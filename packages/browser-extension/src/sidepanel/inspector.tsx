@@ -253,19 +253,17 @@ export function Inspector() {
   }, [step]);
 
   const instructions = [
-    '', 'Start recording requests',
-    'Use the page, or reload it here to record the page request.',
+    '', 'Click Start recording requests to capture traffic from this tab.',
+    tour?.action?.reload ? 'Waiting for the page request…' : 'Click Reload this page, or wait for a new request and select it in the list.',
     tour?.browse || tour?.action?.reload ? 'Choose a recorded request to delay.' : 'Choose the request for your action. A matching link is listed first.',
     'Choose Delay for this request.',
     'Set a delay in milliseconds, then save the rule.',
-    'Repeat the same action on the page to test the delay.',
+    'Click Reload this page or repeat the same action on the page to test the delay.',
     'Delay applied. Disable this rule to restore the request.',
   ];
   const highlighted = step === 3 ? visibleEntries.find(entry => candidates.get(entry.id) === bestMatch)?.id : undefined;
   const coach = step > 0 && <TourOverlay step={step} targetId={highlighted}>
-    <p aria-live="polite" className="basis-full"><strong>{Math.min(step, 6)}/6</strong> · {t(instructions[step])}</p>
-    {(step === 2 || step === 6) && <Button size="xs" onClick={() => void reloadPage()} disabled={busy}>{t('Reload this page')}</Button>}
-    {step === 2 && entries.length > 0 && <Button size="xs" variant="outline" onClick={() => { setSearch(''); setSelectedId(null); setTour(current => current && { ...current, browse: true }); }}>{t('Choose a recorded request')}</Button>}
+    <p aria-live="polite" className="basis-full"><strong>{step}/7</strong> · {t(instructions[step])}</p>
     {step === 2 && candidates.size > 0 && <Button size="xs" variant="outline" onClick={() => setTour(current => current && { ...current, includeRepeated: true })}>{t('Show repeated requests')}</Button>}
     {(step === 2 || step === 3 || step === 6) && tabId !== null && <Button size="xs" variant="outline" onClick={async () => {
       try {

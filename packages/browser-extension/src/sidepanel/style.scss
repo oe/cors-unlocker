@@ -80,4 +80,16 @@ button,
   background: var(--popover);
   color: var(--popover-foreground);
 }
-.tour-tip-editor { position: static; }
+.tour-tip::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: var(--arrow-x);
+  width: 14px;
+  height: 13px;
+  background: #3977d5;
+  clip-path: polygon(50% 0, 100% 58%, 66% 58%, 66% 100%, 34% 100%, 34% 58%, 0 58%);
+}
+.tour-tip[data-side='below']::before { bottom: 100%; transform: translateX(-50%); }
+.tour-tip[data-side='above']::before { top: 100%; transform: translateX(-50%) rotate(180deg); }
+.tour-tip-editor { position: relative; inset: auto; flex-shrink: 0; margin-bottom: 7px; }

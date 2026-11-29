@@ -382,7 +382,6 @@ export function RuleEditorForm({
       <Dialog open={!!draft} onOpenChange={(open) => { if (!open) requestClose(); }}>
         <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
           <DialogHeader className="shrink-0 pr-6"><DialogTitle>{form.id ? t("Edit proxy rule") : t("Create proxy rule")}</DialogTitle><DialogDescription className="sr-only">{t("Save your change, then repeat the request on the page to check the result.")}</DialogDescription></DialogHeader>
-          {guide}
           <div data-tour-editor={!!guide} className="flex min-h-0 flex-col gap-4 overflow-y-auto">
           {form.capturedRequest ? <>
             <p title={form.capturedRequest} className="line-clamp-2 break-all text-xs text-muted-foreground">{form.methods} {form.capturedRequest}</p>
@@ -395,6 +394,7 @@ export function RuleEditorForm({
           <details><summary className="cursor-pointer text-sm font-medium">{t("Test matching")}</summary>{testFields}</details>
           {errorMessage}
           </div>
+          {guide}
           <DialogFooter className="shrink-0 flex-row justify-end"><Button variant="outline" disabled={pending} onClick={requestClose}>{t("Cancel")}</Button><Button data-tour-target={!!guide} disabled={pending} onClick={save}>{pending ? t("Saving…") : t("Save rule")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>}
