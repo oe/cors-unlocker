@@ -1689,7 +1689,10 @@ test('guides a visitor through a real request and verifies the saved delay', asy
     await expect(hint).toContainText('3/7');
     await expect(panel.locator('button[data-tour-target=true]').first()).toContainText('Matches the link you clicked');
     await expect(panel.locator('button[data-tour-target=true]').filter({ hasText: '/poll' })).toHaveCount(0);
-    await expect(panel.getByText('Also seen before your action').first()).toBeVisible();
+    await expect(hint.getByRole('button')).toHaveCount(1);
+    await expect(hint.getByRole('button')).toHaveAccessibleName('End tour');
+    await expect(panel.locator('[aria-label="Recent activity"] button').first()).toHaveAttribute('data-tour-target', 'true');
+    await expect(panel.locator('[aria-label="Recent activity"] button[data-tour-target=true]')).toHaveCount(1);
     await panel.getByRole('button').filter({ hasText: 'Matches the link you clicked' }).click();
     await expect(hint).toContainText('4/7');
     await panel.locator('button[data-tour-target=true]').click();
@@ -1698,7 +1701,7 @@ test('guides a visitor through a real request and verifies the saved delay', asy
     await panel.getByRole('button', { name: 'Save rule' }).click();
     await expect(hint).toContainText('6/7');
     await page.evaluate(async () => { await fetch('/api/search'); });
-    await expect(hint).toContainText('repeat the same action');
+    await expect(hint).toContainText('Repeat the same action');
     await expect(hint.getByRole('button', { name: 'Back to page' })).toHaveCount(0);
     await trigger();
     await expect(hint).toContainText('Delay applied');

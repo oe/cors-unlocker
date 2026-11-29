@@ -2,7 +2,7 @@ import { hasActiveQuickControls, needsProxy } from '@/common/quick-controls';
 import { t, translateError, useLocale } from '@/common/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import browser from 'webextension-polyfill';
-import { CircleHelp, CircleSlash2, Eraser, ExternalLink, Plus, RotateCw, Search } from 'lucide-react';
+import { CircleHelp, CircleSlash2, Eraser, ExternalLink, Plus, RotateCw, Search, X } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { TourOverlay } from './tour-overlay';
 import { BrandMark } from '@/components/brand-mark';
@@ -41,9 +41,9 @@ function verificationMessage(rule: IProxyRule, connected: boolean, entry: IReque
     : 'Request matched, but no changes were recorded. Check the request details.';
 }
 
-enum TourMatch { SeenBefore = 1, NewRequest, ClickedLink }
+enum TourMatch { SeenBefore = 1, NewRequest, ClickedLink, PageLoad }
 interface TourAction { at: number; path: string; reload?: boolean }
-interface TourState { action?: TourAction; editing?: boolean; ruleId?: string; includeRepeated?: boolean; browse?: boolean }
+interface TourState { action?: TourAction; editing?: boolean; ruleId?: string; verifyByReload?: boolean }
 
 function inActionWindow(entry: IRequestLogEntry, action?: TourAction) {
   return !!action && entry.startedAt >= action.at && entry.startedAt <= action.at + 5_000;
@@ -187,15 +187,16 @@ export function Inspector() {
   const candidates = useMemo(() => {
     const result = new Map<string, TourMatch>();
     const action = tour?.action;
-    if (tour?.ruleId) return result;
-    if (tour?.browse) {
-      for (const entry of entries) result.set(entry.id, TourMatch.NewRequest);
-      return result;
-    }
-    if (!action) return result;
+    if (!action || tour?.ruleId) return result;
     if (action.reload) {
-      const doc = entries.find(entry => entry.resourceType === 'Document' && inActionWindow(entry, action) && new URL(entry.url).origin === origin);
-      if (doc) result.set(doc.id, TourMatch.NewRequest);
+      const requests = entries.filter(entry => inActionWindow(entry, action));
+      if (requests.some(entry => entry.resourceType === 'Document' && new URL(entry.url).origin === origin)) {
+        for (const entry of requests) {
+          const page = entry.resourceType === 'Document' && new URL(entry.url).origin === origin;
+          result.set(entry.id, page ? TourMatch.PageLoad : TourMatch.NewRequest);
+        }
+      }
+      return result;
     }
     const api = entries.filter(entry => ['Fetch', 'XHR'].includes(entry.resourceType));
     const key = (entry: IRequestLogEntry) => entry.method + ' ' + entry.url.split('?')[0];
@@ -207,13 +208,11 @@ export function Inspector() {
       result.set(entry.id, linked ? TourMatch.ClickedLink : previous.has(key(entry)) ? TourMatch.SeenBefore : TourMatch.NewRequest);
     }
     return result;
-  }, [entries, tour?.action, tour?.browse, tour?.ruleId, origin]);
-  const bestMatch = Math.max(0, ...candidates.values());
-  const isTourRequest = (entry: IRequestLogEntry) => (candidates.get(entry.id) ?? 0) >= (tour?.includeRepeated ? TourMatch.SeenBefore : TourMatch.NewRequest);
+  }, [entries, tour?.action, tour?.ruleId, origin]);
   const delayApplied = tourRule && entries.some(entry => inActionWindow(entry, tour?.action)
     && entry.matchedRuleIds.includes(tourRule.ruleId) && entry.changes?.some(change => change.label === 'Delay'));
   const step = !tour ? 0 : delayApplied ? 7 : !status?.recording ? 1 : tourRule ? 6
-    : draft && tour.editing ? 5 : selected && isTourRequest(selected) ? 4 : entries.some(isTourRequest) ? 3 : 2;
+    : draft && tour.editing ? 5 : selected && candidates.has(selected.id) ? 4 : candidates.size ? 3 : 2;
   const visibleEntries = step === 3 ? filtered.filter(entry => candidates.has(entry.id))
     .sort((a, b) => candidates.get(b.id)! - candidates.get(a.id)! || a.startedAt - b.startedAt) : filtered;
   useEffect(() => {
@@ -224,7 +223,7 @@ export function Inspector() {
       port = browser.tabs.connect(tabId, { name: 'wireflip:tour-action', frameId: 0 });
       port.onMessage.addListener((action: TourAction) => {
         if (typeof action?.at === 'number' && typeof action.path === 'string') {
-          setTour(current => current && { ...current, action, includeRepeated: false });
+          setTour(current => current && { ...current, action });
         }
       });
       port.onDisconnect.addListener(() => { void browser.runtime.lastError; });
@@ -254,23 +253,17 @@ export function Inspector() {
 
   const instructions = [
     '', 'Click Start recording requests to capture traffic from this tab.',
-    tour?.action?.reload ? 'Waiting for the page request…' : 'Click Reload this page, or wait for traffic and choose a recorded request.',
-    tour?.browse || tour?.action?.reload ? 'Choose a recorded request to delay.' : 'Choose the request for your action. A matching link is listed first.',
+    tour?.action?.reload ? 'Waiting for the page request…' : 'Click Reload this page to record a request.',
+    'Click the first request to see its available actions.',
     'Choose Delay for this request.',
     'Set a delay in milliseconds, then save the rule.',
-    'Click Reload this page or repeat the same action on the page to test the delay.',
+    tour?.verifyByReload ? 'Reload the page to test the delay.' : 'Repeat the same action on the page to test the delay.',
     'Delay applied. Disable this rule to restore the request.',
   ];
-  const highlighted = step === 3 ? visibleEntries.find(entry => candidates.get(entry.id) === bestMatch)?.id : undefined;
+  const highlighted = step === 3 ? visibleEntries[0]?.id : undefined;
   const coach = step > 0 && <TourOverlay step={step} targetId={highlighted}>
-    <p aria-live="polite" className="basis-full"><strong>{step}/7</strong> · {t(instructions[step])}</p>
-    {step === 2 && entries.length > 0 && <Button size="xs" variant="outline" onClick={() => {
-      setSearch(''); setSelectedId(null); setTour(current => current && { ...current, browse: true });
-    }}>{t('Choose a recorded request')}</Button>}
-    {step === 3 && <Button size="xs" variant="outline" onClick={() => {
-      setSelectedId(null); setSearch(''); setTour(current => current && { ...current, action: undefined, includeRepeated: false, browse: false });
-    }}>{t('Try another action')}</Button>}
-    <Button size="xs" variant="ghost" onClick={closeTour}>{t('End tour')}</Button>
+    <p aria-live="polite" className="min-w-0 flex-1"><strong>{step}/7</strong> · {t(instructions[step])}</p>
+    <Button size="icon-xs" variant="ghost" aria-label={t('End tour')} title={t('End tour')} onClick={closeTour}><X /></Button>
   </TourOverlay>;
   const showRequest = (id: string) => {
     setView('requests'); setSearch(''); setSelectedId(id);
@@ -305,7 +298,7 @@ export function Inspector() {
     if (tabId === null || !status?.recording) return;
     setBusy(true);
     try {
-      if (step === 2 || step === 6) setTour(current => current && { ...current, action: { at: Date.now(), path: '', reload: true }, browse: false });
+      if (step === 2 || step === 6) setTour(current => current && { ...current, action: { at: Date.now(), path: '', reload: true } });
       await browser.tabs.reload(tabId);
     }
     catch (error) { setMessage(String(error)); }
@@ -409,22 +402,18 @@ export function Inspector() {
       </div>}
       {!tour && !selected && filtered.length > 0 && <p className="text-xs text-muted-foreground">{t("Select a request to mock its response or change its behavior.")}</p>}
 
-      <ScrollArea data-tour-area={step === 3} className={selected ? 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-32' : 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-[45vh]'} aria-label={t('Recent activity')}>
+      <ScrollArea className={selected ? 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-32' : 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-[45vh]'} aria-label={t('Recent activity')}>
         {visibleEntries.length > 0 ? (
           <div key="activity-rows" className="flex flex-col">
             {visibleEntries.map((entry) => {
               const address = /^https?:\/\/([^/]+)(.*)$/i.exec(entry.url);
               const path = address ? address[2] || '/' : entry.url;
               return (
-              <button key={entry.id} data-tour-target={step === 3 && highlighted === entry.id} aria-label={`${entry.method} ${entry.url} · ${entry.status || t(entry.outcome)}`} aria-pressed={selectedId === entry.id} className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-left hover:bg-muted aria-pressed:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => {
-                if (step === 2) setTour(current => current && { ...current, browse: true });
-                if (step === 3 && candidates.get(entry.id) === TourMatch.SeenBefore) setTour(current => current && { ...current, includeRepeated: true });
-                setSelectedId(entry.id);
-              }}>
+              <button key={entry.id} data-tour-target={step === 3 && highlighted === entry.id} aria-label={`${entry.method} ${entry.url} · ${entry.status || t(entry.outcome)}`} aria-pressed={selectedId === entry.id} className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-left hover:bg-muted aria-pressed:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => setSelectedId(entry.id)}>
                 <Badge variant="secondary">{entry.method}</Badge>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium" title={entry.url}>{step === 3 ? path.replace(/[a-f0-9]{24,}/gi, value => value.slice(0, 6) + '…' + value.slice(-4)) : path}</p>
-                  {step === 3 && candidates.get(entry.id) !== TourMatch.NewRequest && <p className="text-xs font-medium">{t(candidates.get(entry.id) === TourMatch.ClickedLink ? 'Matches the link you clicked' : 'Also seen before your action')}</p>}
+                  {step === 3 && !tour?.action?.reload && candidates.get(entry.id) !== TourMatch.NewRequest && <p className="text-xs font-medium">{t(candidates.get(entry.id) === TourMatch.ClickedLink ? 'Matches the link you clicked' : 'Also seen before your action')}</p>}
                   <p className="truncate text-xs text-muted-foreground">{address && address[1] + ' · '}{entry.resourceType} · {entry.duration ?? 0} ms{entry.changes?.length ? ` · ${t('Modified')}` : ''}</p>
                 </div>
                 <Badge variant={statusVariant(entry)}>{entry.status || t(entry.outcome)}</Badge>
@@ -537,7 +526,7 @@ export function Inspector() {
       </Tabs>
       <RuleDialog guide={step === 5 ? coach : undefined} profiles={profiles} key={draft?.id || (draft ? 'new' : 'closed')} draft={draft} onOpenChange={(open) => { if (!open) setDraft(null); }} onSaved={async (rule) => { if (rule) {
         setVerification({ ruleId: rule.id, since: Date.now() });
-        if (tour?.editing) setTour(rule.enabled && rule.actions.some(action => action.type === 'delay' && action.milliseconds > 0) ? { ruleId: rule.id } : null);
+        if (tour?.editing) setTour(rule.enabled && rule.actions.some(action => action.type === 'delay' && action.milliseconds > 0) ? { ruleId: rule.id, verifyByReload: tour.action?.reload } : null);
       } setView('requests'); setMessage(null); await sync(); }} />
     </main>
   );

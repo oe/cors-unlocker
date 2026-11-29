@@ -10,10 +10,9 @@ export function TourOverlay({ step, targetId, children }: { step: number; target
     const control = document.querySelector<HTMLElement>('[data-tour-target="true"]');
     const tip = card.current, light = spotlight.current;
     if (!control || !tip) return;
-    const area = document.querySelector<HTMLElement>('[data-tour-area="true"]') ?? control;
     const scope = tip.closest<HTMLElement>('[role="dialog"], main');
     const delay = scope?.querySelector<HTMLElement>('[data-tour-editor="true"] input[type="number"]');
-    const allowed = [area, tip, ...(light ? [light] : []), ...(delay ? [delay] : [])];
+    const allowed = [control, tip, ...(light ? [light] : []), ...(delay ? [delay] : [])];
     const disabled = new Set<HTMLElement>();
     // Watch only the ancestors shared with allowed controls, never the live request rows.
     const observer = new MutationObserver(records => {
@@ -33,8 +32,7 @@ export function TourOverlay({ step, targetId, children }: { step: number; target
     control.scrollIntoView?.({ block: 'nearest' });
     function place() {
       if (!control || !tip) return;
-      const r = control.getBoundingClientRect();
-      const box = area.getBoundingClientRect();
+      const box = control.getBoundingClientRect();
       if (light) {
         const l = box.left - 2, t = box.top - 2, b = box.bottom + 2, right = box.right + 2;
         light.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${right}px ${t}px, ${right}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`;
@@ -45,7 +43,7 @@ export function TourOverlay({ step, targetId, children }: { step: number; target
         tip.style.top = Math.max(6, Math.min(innerHeight - tip.offsetHeight - 6, top)) + 'px';
       }
       tip.dataset.side = below ? 'below' : 'above';
-      const x = r.left + r.width / 2 - tip.getBoundingClientRect().left;
+      const x = box.left + box.width / 2 - tip.getBoundingClientRect().left;
       tip.style.setProperty('--arrow-x', Math.max(8, Math.min(tip.clientWidth - 8, x)) + 'px');
     }
     const stop = autoUpdate(control, tip, place);
