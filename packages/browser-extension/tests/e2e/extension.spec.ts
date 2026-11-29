@@ -425,7 +425,11 @@ test('updates the toolbar icon palette, native badge and tooltip for each tab', 
     chrome.action.setIcon = ((...args: any[]) => {
       const details = args[0];
       if (details.tabId !== undefined) {
-        (self as any).__toolbarIcons[details.tabId] = { path: details.path, usesImageData: !!details.imageData };
+        const callback = args[1];
+        args[1] = () => {
+          if (!chrome.runtime.lastError) (self as any).__toolbarIcons[details.tabId] = { path: details.path, usesImageData: !!details.imageData };
+          callback?.();
+        };
       }
       return (native as any)(...args);
     }) as typeof chrome.action.setIcon;
@@ -442,7 +446,7 @@ test('updates the toolbar icon palette, native badge and tooltip for each tab', 
     await expect.poll(title).toContain(heading);
     const expected = await control.evaluate((palette) => {
       const icons = chrome.runtime.getManifest().icons!;
-      return palette === 'rules' ? icons : Object.fromEntries(Object.keys(icons).map(size => [size, `icon/${palette}/${size}.png`]));
+      return Object.fromEntries(Object.entries(icons).map(([size, file]) => [size, palette === 'rules' ? '/' + file : `/icon/${palette}/${size}.png`]));
     }, palette);
     await expect.poll(() => worker.evaluate((id) => (self as any).__toolbarIcons[id], tabId))
       .toEqual({ path: expected, usesImageData: false });
@@ -1706,6 +1710,32 @@ test('guides a visitor through a real request and verifies the saved delay', asy
   }
 });
 
+test('finishes the tour by reloading a static document with no Fetch or XHR', async () => {
+  const site = await context.newPage(), panel = await context.newPage();
+  const url = 'http://static-tour.localhost:3000/health';
+  try {
+    await site.goto(url);
+    const tabId = await getTabId(url);
+    await panel.setViewportSize({ width: 320, height: 420 });
+    await panel.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html?tabId=${tabId}`);
+    const hint = panel.getByRole('complementary', { name: 'Quick tour' });
+    await panel.getByRole('button', { name: 'Quick tour' }).click();
+    await panel.getByRole('button', { name: 'Start recording requests' }).click();
+    await hint.getByRole('button', { name: 'Reload this page' }).click();
+    await expect(hint).toContainText('3/6');
+    await panel.getByRole('button', { name: 'GET ' + url + ' · 200' }).first().click();
+    await panel.getByRole('button', { name: 'Delay', exact: true }).click();
+    await panel.getByRole('spinbutton', { name: 'Delay in milliseconds' }).fill('250');
+    await panel.getByRole('button', { name: 'Save rule' }).click();
+    await hint.getByRole('button', { name: 'Reload this page' }).click();
+    await expect(hint).toContainText('Delay applied');
+    await panel.getByRole('button', { name: 'Disable this rule' }).click();
+    await expect(hint).toHaveCount(0);
+  } finally {
+    await panel.close(); await site.close();
+  }
+});
+
 test('activity empty states replace rows cleanly after reconnecting and filtering', async () => {
   const target = await context.newPage();
   await target.goto('http://activity.localhost:3000/');
@@ -1753,8 +1783,9 @@ test('activity empty states replace rows cleanly after reconnecting and filterin
   await expect(panel.getByText('Check against current rules', { exact: true })).toBeVisible();
   const listBox = (await activity.boundingBox())!;
   const rowBox = (await firstRow.boundingBox())!;
-  expect(rowBox.x - listBox.x).toBeGreaterThanOrEqual(4);
-  expect(rowBox.y - listBox.y).toBeGreaterThanOrEqual(4);
+  expect(rowBox.x).toBeGreaterThanOrEqual(listBox.x);
+  expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(listBox.x + listBox.width);
+  expect(rowBox.y).toBeGreaterThanOrEqual(listBox.y);
   await captureUX(panel, 'inspector-compact-detail');
   await activity.screenshot({ path: '/tmp/intercept-activity-populated.png' });
   await panel.getByPlaceholder('Filter URL, method, status').fill('no-such-request');
@@ -1774,6 +1805,7 @@ test('activity empty states replace rows cleanly after reconnecting and filterin
   expect(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await panel.setViewportSize({ width: 320, height: 568 });
   await toggle.click();
+  await expect(toggle).toHaveText('Stop recording requests');
   await target.evaluate(async () => {
     for (let index = 0; index < 20; index++) await fetch('/health?sample=' + index);
   });

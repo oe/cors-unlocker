@@ -30,9 +30,9 @@ async function paint(presentation: ToolbarPresentation, tabId?: number): Promise
   if (tabId !== undefined && (removedTabs.has(tabId) || rendered.get(tabId) === signature)) return;
   const scope = tabId === undefined ? {} : { tabId };
   const state = presentation.state;
-  const path = state === 'rules' ? manifest.icons : Object.fromEntries(
-    Object.keys(manifest.icons).map(size => [size, `icon/${state}/${size}.png`]),
-  );
+  // Chrome resolves relative icon paths against the nested service worker URL.
+  const path = Object.fromEntries(Object.entries(manifest.icons).map(([size, original]) =>
+    [size, state === 'rules' ? '/' + original : `/icon/${state}/${size}.png`]));
   await Promise.all([
     browser.action.setIcon({ ...scope, path }),
     browser.action.setBadgeText({ ...scope, text: presentation.badge }),

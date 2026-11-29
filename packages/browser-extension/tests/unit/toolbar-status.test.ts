@@ -30,15 +30,14 @@ describe('event-driven toolbar updates', () => {
       statuses.set(1, { tabId: 1, phase });
       await toolbar.refreshToolbarTab(1);
       const state = phase === 'disabled' ? 'idle' : phase;
-      const path = Object.fromEntries(Object.keys(manifest.icons).map(size => [size, `icon/${state}/${size}.png`]));
+      const path = Object.fromEntries(Object.keys(manifest.icons).map(size => [size, `/icon/${state}/${size}.png`]));
       expect(action.setIcon).toHaveBeenLastCalledWith({ tabId: 1, path });
-      if (state === 'idle') expect(path).toEqual(manifest.action.default_icon);
       expect(action.setIcon.mock.calls.at(-1)?.[0]).not.toHaveProperty('imageData');
     }
     vi.mocked(browser.declarativeNetRequest.getSessionRules).mockResolvedValue([{ id: 1, condition: { tabIds: [1] }, action: { type: 'block' } }]);
     statuses.set(1, { tabId: 1, phase: 'disabled' });
     await toolbar.refreshToolbarTab(1);
-    expect(action.setIcon).toHaveBeenLastCalledWith({ tabId: 1, path: manifest.icons });
+    expect(action.setIcon).toHaveBeenLastCalledWith({ tabId: 1, path: Object.fromEntries(Object.entries(manifest.icons).map(([size, file]) => [size, "/" + file])) });
     expect(action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 1, text: '1' });
   });
   it('updates the tooltip when controls change while the green ON state stays the same', async () => {

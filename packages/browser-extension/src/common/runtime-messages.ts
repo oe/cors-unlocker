@@ -1,4 +1,7 @@
 export const runtimeMessages: Record<string, Record<string, string>> = {
+  "Use the page, or reload it here to record the page request.": {"en": "Use the page, or reload it here to record the page request.", "zh-CN": "回网页操作，或点击这里的「重新加载页面」录下网页本身的请求。", "ko": "페이지에서 작업하거나 여기에서 새로고침하여 페이지 요청을 기록하세요.", "ja": "ページを操作するか、ここで再読み込みしてページのリクエストを記録します。", "fr": "Utilisez la page ou rechargez-la ici pour enregistrer sa requête.", "es": "Interactúa con la página o recárgala aquí para registrar su solicitud."},
+  "Choose a recorded request": {"en": "Choose a recorded request", "zh-CN": "从已记录的请求中选择", "ko": "기록된 요청 선택", "ja": "記録したリクエストから選ぶ", "fr": "Choisir une requête enregistrée", "es": "Elegir una solicitud registrada"},
+  "Choose a recorded request to delay.": {"en": "Choose a recorded request to delay.", "zh-CN": "选择一条要延迟的请求。", "ko": "지연할 요청을 선택하세요.", "ja": "遅延させるリクエストを選びます。", "fr": "Choisissez la requête à ralentir.", "es": "Elige la solicitud que quieres retrasar."},
   "End tour": {"en":"End tour","zh-CN":"结束引导","ko":"안내 종료","ja":"ガイドを終了","fr":"Quitter le guide","es":"Salir de la guía"},
   "Back to page": {"en":"Back to page","zh-CN":"返回网页","ko":"페이지로 돌아가기","ja":"ページに戻る","fr":"Revenir à la page","es":"Volver a la página"},
   "Quick tour": {"en": "Quick tour", "zh-CN": "使用引导", "ko": "빠른 안내", "ja": "使い方ガイド", "fr": "Guide rapide", "es": "Guía rápida"},

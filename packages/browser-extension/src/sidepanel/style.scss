@@ -56,3 +56,28 @@ button,
     summary { min-height: 24px; line-height: 24px; }
   }
 }
+
+.tour-spotlight {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  border-radius: 4px;
+  outline: 2px solid var(--ring);
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 28%);
+}
+.tour-tip {
+  position: fixed;
+  top: 6px;
+  inset-inline: 6px;
+  z-index: 31;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+}
+.tour-tip-editor { position: static; }
