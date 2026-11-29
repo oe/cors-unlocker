@@ -1681,8 +1681,8 @@ test('guides a visitor through a real request and verifies the saved delay', asy
     await panel.getByRole('button', { name: 'Quick tour' }).click();
     await panel.locator('button[data-tour-target=true]').click();
     await expect(hint).toContainText('2/7');
-    await hint.getByRole('button', { name: 'Back to page' }).click();
-    const polls = panel.getByRole('button', { name: /GET .*\/poll ·/ });
+    await expect(hint.getByRole('button', { name: 'Back to page' })).toHaveCount(0);
+    const polls = panel.getByRole('button', { name: /GET .*\/poll ·/, includeHidden: true });
     await expect.poll(() => polls.count()).toBeGreaterThanOrEqual(2);
     await expect(hint).toContainText('2/7');
     await trigger();
@@ -1699,7 +1699,7 @@ test('guides a visitor through a real request and verifies the saved delay', asy
     await expect(hint).toContainText('6/7');
     await page.evaluate(async () => { await fetch('/api/search'); });
     await expect(hint).toContainText('repeat the same action');
-    await hint.getByRole('button', { name: 'Back to page' }).click();
+    await expect(hint.getByRole('button', { name: 'Back to page' })).toHaveCount(0);
     await trigger();
     await expect(hint).toContainText('Delay applied');
     await expect.poll(async () => Number((await page.locator('output').innerText()).split(' ')[1])).toBeGreaterThanOrEqual(780);
@@ -1728,11 +1728,17 @@ test('finishes the tour by reloading a static document with no Fetch or XHR', as
         const spot = document.querySelector('[data-tour-target="true"]')!.getBoundingClientRect();
         const box = tip.getBoundingClientRect();
         const arrow = getComputedStyle(tip, '::before');
-        return arrow.clipPath !== 'none' && Math.abs(box.left + parseFloat(arrow.left) - spot.left - spot.width / 2) < 3
+        return arrow.backgroundColor === getComputedStyle(tip).backgroundColor && Math.abs(box.left + parseFloat(arrow.left) - spot.left - spot.width / 2) < 3
           && (tip.dataset.side === 'above' ? box.bottom <= spot.top : box.top >= spot.bottom);
       })).toBe(true);
     };
     await checkArrow(1, 'Start recording requests');
+    const blockedTab = panel.locator('[role="tab"]').last();
+    const tabBox = (await blockedTab.boundingBox())!;
+    await panel.mouse.click(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2);
+    await expect(blockedTab).toHaveAttribute('aria-selected', 'false');
+    await blockedTab.evaluate(el => el.focus());
+    await expect(blockedTab).not.toBeFocused();
     await panel.getByRole('button', { name: 'Start recording requests' }).click();
     await checkArrow(2, 'Reload this page');
     await expect(hint.getByRole('button', { name: 'Reload this page' })).toHaveCount(0);

@@ -60,10 +60,9 @@ button,
 .tour-spotlight {
   position: fixed;
   z-index: 30;
-  pointer-events: none;
-  border-radius: 4px;
-  outline: 2px solid var(--ring);
-  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 28%);
+  inset: 0;
+  background: rgb(0 0 0 / 34%);
+  touch-action: none;
 }
 .tour-tip {
   position: fixed;
@@ -85,11 +84,13 @@ button,
   position: absolute;
   pointer-events: none;
   left: var(--arrow-x);
-  width: 14px;
-  height: 13px;
-  background: #3977d5;
-  clip-path: polygon(50% 0, 100% 58%, 66% 58%, 66% 100%, 34% 100%, 34% 58%, 0 58%);
+  width: 9px;
+  height: 9px;
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  background: var(--popover);
 }
-.tour-tip[data-side='below']::before { bottom: 100%; transform: translateX(-50%); }
-.tour-tip[data-side='above']::before { top: 100%; transform: translateX(-50%) rotate(180deg); }
+.tour-tip[data-side='below']::before { top: -5px; transform: translateX(-50%) rotate(45deg); }
+.tour-tip[data-side='above']::before { bottom: -5px; transform: translateX(-50%) rotate(225deg); }
+[data-slot='dialog-content']:has(.tour-tip-editor) [inert] { opacity: 0.5; }
 .tour-tip-editor { position: relative; inset: auto; flex-shrink: 0; margin-bottom: 7px; }

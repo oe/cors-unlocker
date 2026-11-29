@@ -238,15 +238,15 @@ export function Inspector() {
   }, [step, tabId]);
   const closeTour = () => {
     setTour(null);
-    tourTrigger.current?.focus();
+    if (!draft) requestAnimationFrame(() => tourTrigger.current?.focus());
   };
   useEffect(() => {
-    if (!step || draft) return;
+    if (!step) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { setTour(null); tourTrigger.current?.focus(); }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setTour(null); if (!draft) requestAnimationFrame(() => tourTrigger.current?.focus()); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [step, draft]);
   useEffect(() => {
     if (step === 4 || step === 5) document.querySelector('[data-tour-target="true"]')?.scrollIntoView?.({ block: 'nearest' });
@@ -254,7 +254,7 @@ export function Inspector() {
 
   const instructions = [
     '', 'Click Start recording requests to capture traffic from this tab.',
-    tour?.action?.reload ? 'Waiting for the page request…' : 'Click Reload this page, or wait for a new request and select it in the list.',
+    tour?.action?.reload ? 'Waiting for the page request…' : 'Click Reload this page, or wait for traffic and choose a recorded request.',
     tour?.browse || tour?.action?.reload ? 'Choose a recorded request to delay.' : 'Choose the request for your action. A matching link is listed first.',
     'Choose Delay for this request.',
     'Set a delay in milliseconds, then save the rule.',
@@ -264,14 +264,12 @@ export function Inspector() {
   const highlighted = step === 3 ? visibleEntries.find(entry => candidates.get(entry.id) === bestMatch)?.id : undefined;
   const coach = step > 0 && <TourOverlay step={step} targetId={highlighted}>
     <p aria-live="polite" className="basis-full"><strong>{step}/7</strong> · {t(instructions[step])}</p>
-    {step === 2 && candidates.size > 0 && <Button size="xs" variant="outline" onClick={() => setTour(current => current && { ...current, includeRepeated: true })}>{t('Show repeated requests')}</Button>}
-    {(step === 2 || step === 3 || step === 6) && tabId !== null && <Button size="xs" variant="outline" onClick={async () => {
-      try {
-        if (step === 3) { setSelectedId(null); setSearch(''); setTour(current => current && { ...current, action: undefined, includeRepeated: false, browse: false }); }
-        const tab = await browser.tabs.update(tabId, { active: true });
-        if (tab.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true });
-      } catch (error) { setMessage(String(error)); }
-    }}>{t(step === 3 ? 'Try another action' : 'Back to page')}</Button>}
+    {step === 2 && entries.length > 0 && <Button size="xs" variant="outline" onClick={() => {
+      setSearch(''); setSelectedId(null); setTour(current => current && { ...current, browse: true });
+    }}>{t('Choose a recorded request')}</Button>}
+    {step === 3 && <Button size="xs" variant="outline" onClick={() => {
+      setSelectedId(null); setSearch(''); setTour(current => current && { ...current, action: undefined, includeRepeated: false, browse: false });
+    }}>{t('Try another action')}</Button>}
     <Button size="xs" variant="ghost" onClick={closeTour}>{t('End tour')}</Button>
   </TourOverlay>;
   const showRequest = (id: string) => {
@@ -411,7 +409,7 @@ export function Inspector() {
       </div>}
       {!tour && !selected && filtered.length > 0 && <p className="text-xs text-muted-foreground">{t("Select a request to mock its response or change its behavior.")}</p>}
 
-      <ScrollArea className={selected ? 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-32' : 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-[45vh]'} aria-label={t('Recent activity')}>
+      <ScrollArea data-tour-area={step === 3} className={selected ? 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-32' : 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-[45vh]'} aria-label={t('Recent activity')}>
         {visibleEntries.length > 0 ? (
           <div key="activity-rows" className="flex flex-col">
             {visibleEntries.map((entry) => {

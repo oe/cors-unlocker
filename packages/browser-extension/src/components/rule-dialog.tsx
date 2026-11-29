@@ -379,7 +379,7 @@ export function RuleEditorForm({
   };
   return <>
     {renderWorkspace ? renderWorkspace(parts) :
-      <Dialog open={!!draft} onOpenChange={(open) => { if (!open) requestClose(); }}>
+      <Dialog open={!!draft} onOpenChange={(open) => { if (!open && !guide) requestClose(); }}>
         <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
           <DialogHeader className="shrink-0 pr-6"><DialogTitle>{form.id ? t("Edit proxy rule") : t("Create proxy rule")}</DialogTitle><DialogDescription className="sr-only">{t("Save your change, then repeat the request on the page to check the result.")}</DialogDescription></DialogHeader>
           <div data-tour-editor={!!guide} className="flex min-h-0 flex-col gap-4 overflow-y-auto">
