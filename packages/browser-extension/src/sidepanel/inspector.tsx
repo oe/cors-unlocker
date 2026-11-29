@@ -251,7 +251,7 @@ export function Inspector() {
     'Repeat the same action on the page to test the delay.',
     'Delay applied. Disable this rule to restore the request.',
   ];
-  const coach = step > 0 && <aside aria-label={t('Quick tour')} className="flex flex-wrap items-start gap-2 rounded-md border border-blue-400 bg-background px-2 py-1.5 text-xs shadow-sm">
+  const coach = step > 0 && <aside aria-label={t('Quick tour')} className="flex flex-wrap items-start gap-2 rounded-md border border-blue-400 bg-background px-2 py-1.5 text-xs">
     <p aria-live="polite" className="min-w-28 flex-1"><strong>{Math.min(step, 6)}/6</strong> · {t(instructions[step])}</p>
     {step === 2 && candidates.size > 0 && <Button size="xs" variant="outline" onClick={() => setTour(current => current && { ...current, includeRepeated: true })}>{t('Show repeated requests')}</Button>}
     {(step === 2 || step === 3 || step === 6) && tabId !== null && <Button size="xs" variant="outline" data-tour-target={step !== 3} onClick={async () => {
@@ -332,7 +332,7 @@ export function Inspector() {
   };
 
   return (
-    <main className="flex min-h-screen flex-col gap-1.5 bg-background p-2 text-foreground">
+    <main className="flex min-h-screen flex-col gap-1 bg-background px-1.5 py-1 text-foreground">
       <header className="sticky top-0 z-10 flex items-center justify-between gap-1.5 bg-background">
         <div className="flex min-w-0 items-center gap-2">
           <BrandMark />
@@ -386,28 +386,28 @@ export function Inspector() {
       {message ? <Alert><AlertDescription>{translateError(message)}</AlertDescription></Alert> : null}
 
       <Tabs className="gap-1.5" value={view} onValueChange={value => { setView(value); if (value !== 'requests') setTour(null); }}>
-      <TabsList className="w-full"><TabsTrigger value="requests">{t('Requests')} ({entries.length})</TabsTrigger><TabsTrigger value="rules">{t('Rules')} ({siteRules.length})</TabsTrigger></TabsList>
+      <TabsList variant="line" className="w-full"><TabsTrigger value="requests">{t('Requests')} ({entries.length})</TabsTrigger><TabsTrigger value="rules">{t('Rules')} ({siteRules.length})</TabsTrigger></TabsList>
       <TabsContent value="requests" className="flex flex-col gap-1.5">
       {(status?.recording || entries.length > 0 || search) && <div className="flex flex-wrap items-center gap-1">
-        {status?.recording && tabId !== null && <Button size={entries.length ? 'icon-sm' : 'sm'} variant="outline" aria-label={t('Reload this page')} title={t('Reload this page')} disabled={busy} onClick={() => void reloadPage()}><RotateCw />{!entries.length && t('Reload this page')}</Button>}
+        {status?.recording && tabId !== null && <Button size={entries.length ? 'icon-sm' : 'sm'} variant="ghost" aria-label={t('Reload this page')} title={t('Reload this page')} disabled={busy} onClick={() => void reloadPage()}><RotateCw />{!entries.length && t('Reload this page')}</Button>}
         {(entries.length > 0 || search) && <>
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label={t("Filter URL, method, status")} className="h-8 pl-7" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Filter URL, method, status")} />
+            <Input aria-label={t("Filter URL, method, status")} className="h-7 pl-7" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Filter URL, method, status")} />
           </div>
-          <Button size="icon-sm" variant="outline" disabled={!entries.length || busy} onClick={() => void clear().catch((error) => setMessage(String(error)))} aria-label={t("Clear requests")} title={t("Clear requests")}><Eraser /></Button>
+          <Button size="icon-sm" variant="ghost" disabled={!entries.length || busy} onClick={() => void clear().catch((error) => setMessage(String(error)))} aria-label={t("Clear requests")} title={t("Clear requests")}><Eraser /></Button>
         </>}
       </div>}
       {!tour && !selected && filtered.length > 0 && <p className="text-xs text-muted-foreground">{t("Select a request to mock its response or change its behavior.")}</p>}
 
       <ScrollArea className={selected ? 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-32' : 'rounded-lg border [&>[data-slot=scroll-area-viewport]]:max-h-[45vh]'} aria-label={t('Recent activity')}>
         {visibleEntries.length > 0 ? (
-          <div key="activity-rows" className="flex flex-col p-1">
+          <div key="activity-rows" className="flex flex-col">
             {visibleEntries.map((entry) => {
               const address = /^https?:\/\/([^/]+)(.*)$/i.exec(entry.url);
               const path = address ? address[2] || '/' : entry.url;
               return (
-              <button key={entry.id} data-tour-target={step === 3 && candidates.get(entry.id) === bestMatch} aria-label={`${entry.method} ${entry.url} · ${entry.status || t(entry.outcome)}`} aria-pressed={selectedId === entry.id} className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover:bg-muted aria-pressed:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => {
+              <button key={entry.id} data-tour-target={step === 3 && candidates.get(entry.id) === bestMatch} aria-label={`${entry.method} ${entry.url} · ${entry.status || t(entry.outcome)}`} aria-pressed={selectedId === entry.id} className="flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-left hover:bg-muted aria-pressed:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => {
                 if (step === 3 && candidates.get(entry.id) === TourMatch.SeenBefore) setTour(current => current && { ...current, includeRepeated: true });
                 setSelectedId(entry.id);
               }}>
@@ -439,7 +439,7 @@ export function Inspector() {
 
       {selected ? (
         <div ref={requestDetail} className="scroll-mt-16">
-        <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(2)]">
+        <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(1.5)]">
           <CardHeader>
             <CardTitle className="break-all text-xs">{selected.method} {selected.url}</CardTitle>
           </CardHeader>
@@ -498,7 +498,7 @@ export function Inspector() {
       </TabsContent>
       <TabsContent value="rules">
       <section aria-label={t("Rules for this site")} className="min-w-0">
-      <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(2)]">
+      <Card size="sm" className="data-[size=sm]:[--card-spacing:--spacing(1.5)]">
         <CardHeader className="flex flex-wrap items-center justify-between gap-1"><CardTitle>{t("Rules for this site")}</CardTitle><Button size="sm" variant="outline" onClick={() => browser.runtime.openOptionsPage()}>{t('Manage rules')}<ExternalLink /></Button></CardHeader>
         <CardContent className="flex flex-col gap-1.5">
           <RuleGroupControls profiles={profiles} rules={siteRules} busy={busy} toggle={(profile, enabled) => {

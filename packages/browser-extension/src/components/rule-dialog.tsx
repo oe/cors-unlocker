@@ -308,7 +308,7 @@ export function RuleEditorForm({
 </FieldGroup>;
   const actionFields = <FieldGroup>          <section aria-label={t("Actions")} className="flex flex-col gap-4">
             {renderWorkspace || (actions && actions.length > 1) ? <h3 className="text-base font-semibold">{t("Actions")}</h3> : null}
-            {actions ? actions.map((action, index) => <section key={index} aria-label={t('Action {count}', { count: index + 1 })} className="flex flex-col gap-4 rounded-lg border p-4">
+            {actions ? actions.map((action, index) => <section key={index} aria-label={t('Action {count}', { count: index + 1 })} className={cn('flex flex-col', renderWorkspace ? 'gap-4 rounded-lg border p-4' : 'gap-2 border-b pb-2 last:border-0')}>
               {!renderWorkspace && actions.length === 1 ? <Field>
                 <FieldLabel>{t('Change type')}</FieldLabel>
                 <Select value={Object.keys(ACTION_TEMPLATES).find((key) => ACTION_TEMPLATES[key][0].type === action.type)} onValueChange={(value) => {
@@ -381,11 +381,11 @@ export function RuleEditorForm({
     {renderWorkspace ? renderWorkspace(parts) :
       <Dialog open={!!draft} onOpenChange={(open) => { if (!open) requestClose(); }}>
         <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
-          <DialogHeader className="shrink-0 pr-6"><DialogTitle>{form.id ? t("Edit proxy rule") : t("Create proxy rule")}</DialogTitle><DialogDescription>{t("Save your change, then repeat the request on the page to check the result.")}</DialogDescription></DialogHeader>
+          <DialogHeader className="shrink-0 pr-6"><DialogTitle>{form.id ? t("Edit proxy rule") : t("Create proxy rule")}</DialogTitle><DialogDescription className="sr-only">{t("Save your change, then repeat the request on the page to check the result.")}</DialogDescription></DialogHeader>
           {guide}
           <div data-tour-editor={!!guide} className="flex min-h-0 flex-col gap-4 overflow-y-auto">
           {form.capturedRequest ? <>
-            <p className="break-all text-xs text-muted-foreground">{form.methods} {form.capturedRequest}</p>
+            <p title={form.capturedRequest} className="line-clamp-2 break-all text-xs text-muted-foreground">{form.methods} {form.capturedRequest}</p>
             {actionFields}
             <details><summary className="cursor-pointer text-sm font-medium">{t('Request matching')}</summary>
               <p className="my-2 text-xs text-muted-foreground">{t('Matches the captured URL, including query parameters. Edit the pattern to change its scope.')}</p>

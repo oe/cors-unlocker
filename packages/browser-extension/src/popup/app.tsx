@@ -33,7 +33,7 @@ function App() {
   const scope = (rule: IProxyRule) => ruleGroup(rule.id, vm.profiles)?.enabled === false ? t('Group paused') : !rule.enabled ? t('Disabled') : t('Enabled · matching pages');
 
   return (
-    <main className="flex min-h-full flex-col gap-1 bg-background px-3 py-2 text-foreground">
+    <main className="flex min-h-full flex-col gap-1 bg-background px-2 py-1 text-foreground">
       <header className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <BrandMark />
@@ -52,7 +52,7 @@ function App() {
         {!sessionError ? <Button size="xs" variant="ghost" onClick={vm.clearError}>{t('Dismiss')}</Button> : null}
       </Alert> : null}
 
-      <section className="rounded-lg border bg-muted/20 px-2.5 py-1.5" aria-label={t('Current tab')}>
+      <section className="border-b px-1 py-1" aria-label={t('Current tab')}>
         <div className="control-row">
           <p className="min-w-0 flex-1 truncate text-sm font-medium" title={vm.origin}>{vm.origin || t(vm.ready ? 'Select an HTTP or HTTPS tab.' : 'Loading…')}</p>
           <Button className="ml-auto" size="xs" variant="ghost" disabled={!vm.isSupported || (vm.busy && vm.phase !== 'connecting')} onClick={vm.toggleSession}>{t(sessionAction)}</Button>
@@ -73,7 +73,7 @@ function App() {
           <Button size="xs" variant="ghost" disabled={disabled || !temporary} onClick={() => vm.setQuickControls(EMPTY_QUICK_CONTROLS)}>{t('Reset temporary changes')}</Button>
         </div>
         <div className="mt-1 divide-y">
-          <div className="py-1.5">
+          <div className="py-0.5">
             <div className="control-row min-h-7">
               <span className="text-sm">{t('CORS repair')}</span>
               <Switch aria-label={t('CORS repair')} checked={vm.quickControls.cors} disabled={disabled} onCheckedChange={(cors) => vm.setQuickControls({ cors })} />
@@ -83,14 +83,14 @@ function App() {
               <Switch size="sm" aria-label={t('Allow credentials')} checked={vm.quickControls.credentials} disabled={disabled || !vm.quickControls.cors} onCheckedChange={(credentials) => vm.setQuickControls({ credentials })} />
             </div>}
           </div>
-          {__TARGET__ === 'chrome' ? <div className="control-row min-h-8" title={t('Bypass HTTP cache for this tab. Does not clear stored data or bypass service workers.')}>
+          {__TARGET__ === 'chrome' ? <div className="control-row min-h-7" title={t('Bypass HTTP cache for this tab. Does not clear stored data or bypass service workers.')}>
             <span className="text-sm">{t('Disable cache')}</span>
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">HTTP</span>
               <Switch aria-label={t('Disable cache')} checked={vm.quickControls.disableCache} disabled={disabled} onCheckedChange={(disableCache) => vm.setQuickControls({ disableCache })} />
             </div>
           </div> : null}
-          <div className="control-row min-h-8" title="Fetch / XHR">
+          <div className="control-row min-h-7" title="Fetch / XHR">
             <span className="text-sm">{t('Request delay')}</span>
             <div className="flex shrink-0 items-center gap-2">
               <select className="rounded-md border bg-background px-1.5 py-1 text-xs" aria-label={t('Delay duration')} disabled={disabled} value={vm.quickControls.delayMs || delay} onChange={(event) => {
@@ -105,7 +105,7 @@ function App() {
               }} />
             </div>
           </div>
-          <div className="control-row min-h-8" title="Fetch / XHR">
+          <div className="control-row min-h-7" title="Fetch / XHR">
             <span className="text-sm">{t('Simulate failure')}</span>
             <div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">Fetch / XHR</span>
               <Switch aria-label={t('Simulate failure')} checked={vm.quickControls.failure} disabled={disabled} onCheckedChange={(failure) => vm.setQuickControls({ failure })} />
@@ -117,12 +117,12 @@ function App() {
       </section>
 
       <RuleGroupControls profiles={vm.profiles} rules={vm.siteRules} busy={disabled} toggle={(profile, enabled) => void vm.toggleGroup(profile, enabled)} />
-      <section className="border-t pt-2" aria-labelledby="pinned-heading">
+      <section className="border-t pt-1" aria-labelledby="pinned-heading">
         <div className="flex items-center justify-between gap-2">
           <h2 id="pinned-heading" className="text-xs font-semibold">{t(vm.pinnedRules.length ? 'Pinned rules' : 'Rules')}</h2>
           <Button size="xs" variant="ghost" onClick={vm.gotoOptionsPage}>{t('Manage rules')}<ArrowUpRight /></Button>
         </div>
-        {vm.pinnedRules.length ? <div className="mt-1 divide-y">{vm.pinnedRules.map((rule) => <div className="control-row py-1.5" key={rule.id}>
+        {vm.pinnedRules.length ? <div className="mt-1 divide-y">{vm.pinnedRules.map((rule) => <div className="control-row py-1" key={rule.id}>
           <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{rule.name}</p><p className="control-description">{scope(rule)}</p></div>
           <Switch aria-label={rule.name} checked={rule.enabled} disabled={disabled || ruleGroup(rule.id, vm.profiles)?.enabled === false} onCheckedChange={(enabled) => vm.toggleRule(rule, enabled)} />
           <Button size="icon-xs" variant="ghost" aria-label={t('Unpin {name}', { name: rule.name })} disabled={disabled} onClick={() => vm.pinRule(rule.id, false)}><PinOff /></Button>

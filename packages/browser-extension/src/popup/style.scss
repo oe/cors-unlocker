@@ -10,3 +10,6 @@ body { max-height: 600px; overflow-y: auto; }
 button, [role='switch'] { cursor: pointer; }
 .control-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .control-description { font-size: 0.75rem; line-height: 1.5; color: var(--muted-foreground); }
+
+/* Keep the switch hit area inside its compact row and the popup viewport. */
+[data-slot='switch']::after { inset: -4px -6px; }
