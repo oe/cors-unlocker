@@ -145,7 +145,7 @@ describe('request-first inspector', () => {
     render(<Inspector />);
     await user.click(await screen.findByRole('button', { name: /GET.*orders/ }));
     expect(screen.getByText('Not recording requests')).toBeInTheDocument();
-    expect(screen.getByText('Enabled rules (1)')).toBeInTheDocument();
+    expect(screen.queryByText('Enabled rules (1)')).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Rules (1)' }));
     expect(screen.getByRole('switch', { name: 'Enable Staging header' })).toBeChecked();
     expect(screen.queryByText('Persistent · across tabs')).not.toBeInTheDocument();

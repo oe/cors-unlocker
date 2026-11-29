@@ -541,11 +541,15 @@ test('localizes all surfaces and preserves drafts and settings across language c
   await control.getByRole('option', { name: '简体中文', exact: true }).click();
   await expect(control.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await control.keyboard.press('Escape');
+  const site = await context.newPage();
+  const url = 'http://locale.localhost:3000/';
+  await site.goto(url);
+  const tabId = await getTabId(url);
   const popup = await context.newPage();
-  await popup.goto(`chrome-extension://${extensionId}/src/popup/index.html`);
+  await popup.goto(`chrome-extension://${extensionId}/src/popup/index.html?tabId=${tabId}`);
   await popup.setViewportSize({ width: 360, height: 800 });
   const panel = await context.newPage();
-  await panel.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html`);
+  await panel.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html?tabId=${tabId}`);
   await panel.setViewportSize({ width: 420, height: 900 });
   try {
     for (const locale of ['en', 'zh-CN', 'ko', 'ja', 'fr', 'es']) {
@@ -575,7 +579,7 @@ test('localizes all surfaces and preserves drafts and settings across language c
     await expect(control.getByRole('combobox', { name: messages.Language.es, exact: true })).toContainText('Español');
   } finally {
     await control.evaluate(() => chrome.storage.local.set({ uiLanguage: 'en' }));
-    await popup.close(); await panel.close();
+    await popup.close(); await panel.close(); await site.close();
     await control.setViewportSize({ width: 1440, height: 900 });
     await control.reload();
   }

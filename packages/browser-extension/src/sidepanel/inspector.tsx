@@ -182,8 +182,7 @@ export function Inspector() {
       ? entries.filter((entry) => `${entry.method} ${entry.url} ${entry.status || ''}`.toLowerCase().includes(query))
       : entries;
   }, [entries, search]);
-  const enabledRules = useMemo(() => siteRules.filter(rule => isRuleEnabled(rule, profiles)), [siteRules, profiles]);
-  const enabledCount = enabledRules.length;
+  const enabledCount = summary.enabledRules ?? 0;
   const selected = filtered.find((entry) => entry.id === selectedId);
   const savedRule = rules.find((rule) => rule.id === verification?.ruleId);
   const tourRule = verification && tour?.ruleId === verification.ruleId ? verification : null;
@@ -381,7 +380,7 @@ export function Inspector() {
         >{t(status?.phase === 'connecting' ? 'Connecting…' : recording ? 'Stop recording requests' : 'Start recording requests')}</Button>
       </header>
 
-      {status && origin && <TabStatus origin={origin} status={status} summary={summary} enabled={enabledRules}>
+      {status && origin && <TabStatus origin={origin} status={status} summary={summary}>
         <Button ref={tourTrigger} size="xs" variant="ghost" className="ml-auto" disabled={tabId === null} aria-pressed={!!tour} onClick={() => {
           if (tour) { closeTour(); return; }
           setView('requests'); setSearch(''); setSelectedId(null);

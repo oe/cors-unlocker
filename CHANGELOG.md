@@ -3,6 +3,8 @@
 ## 2.2.0 — release candidate
 
 - Follow the Inspector tour to record a page action, identify its request among background traffic, apply a delay and verify the result.
+- See enabled rules for the current site in the Popup and in the Inspector’s Rules tab. A blue toolbar icon indicates enabled traffic changes, and a red REC badge indicates recording.
+- Edit, disable or delete a saved rule in the side panel. Setting the same delay again from a captured request opens the existing standalone rule.
 - Try an API timeout and restore the response directly in the Playground. With Wireflip installed, repeat the exercise using a real, site-scoped rule.
 - Export and review reusable request scenarios and rule groups before enabling them.
 - Chrome uses passive network events for recording alone and activates interception when traffic needs modification. Header-only rules continue to use native browser rules.

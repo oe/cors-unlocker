@@ -23,6 +23,7 @@ function App() {
   const [delay, setDelay] = useState(1000);
   const disabled = !vm.isSupported || vm.busy || vm.phase === 'connecting';
   const enabled = vm.siteRules.filter(rule => isRuleEnabled(rule, vm.profiles));
+  const preview = enabled.slice(0, 2).map(rule => rule.name).join(' · ');
   const { recording } = vm;
   const sessionError = vm.phase === 'error';
   const error = vm.error || (sessionError ? vm.status?.error || t('Rule execution needs attention') : null);
@@ -55,7 +56,14 @@ function App() {
           <p className="min-w-0 flex-1 truncate text-sm font-medium" title={vm.origin}>{vm.origin || t(vm.ready ? 'Select an HTTP or HTTPS tab.' : 'Loading…')}</p>
           <Button className="ml-auto" size="xs" variant="ghost" disabled={!vm.isSupported || (vm.busy && vm.phase !== 'connecting')} onClick={vm.toggleSession}>{t(sessionAction)}</Button>
         </div>
-        {vm.isSupported && vm.status && <TabStatus origin={vm.origin} status={vm.status} summary={vm.summary} enabled={enabled} />}
+        {vm.isSupported && vm.status && <TabStatus origin={vm.origin} status={vm.status} summary={vm.summary} />}
+        {enabled.length > 0 && <details className="mt-0.5 min-w-0 text-xs text-muted-foreground">
+          <summary className="cursor-pointer truncate" title={preview}>
+            <span>{t('Enabled rules ({count})', { count: enabled.length })}</span> · {preview}{enabled.length > 2 && ' …'}
+          </summary>
+          <ul className="max-h-24 overflow-auto pl-3">{enabled.map(rule => <li className="break-words" key={rule.id}>{rule.name}</li>)}</ul>
+        </details>}
+        {temporary && !enabled.length && <p className="text-xs text-muted-foreground">{t('Enabled rules ({count})', { count: 0 })}</p>}
         {vm.summary.pausedGroups.length ? <p className="mt-1 text-xs text-muted-foreground">{t('Paused groups: {count}', { count: vm.summary.pausedGroups.length })} · {t('Individual switches are preserved')}</p> : null}
         {recording && <p className="mt-1 text-xs text-muted-foreground">{t('Repeat an action on the page, then open the request list below.')}</p>}
         <Button className="mt-1 w-full" size="sm" disabled={disabled} aria-label={t('Open Inspector')} onClick={vm.openInspector}><Activity />{t('Inspect and modify requests')}<ArrowUpRight /></Button>
