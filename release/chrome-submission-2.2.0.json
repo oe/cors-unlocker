@@ -1,0 +1,120 @@
+{
+  "extensionId": "knhlkjdfmgkmelcjfnbbhpphkmjjacng",
+  "version": "2.2.0",
+  "sourceCommit": "758b512f5a2cb32610a57393d51feb5e1dc72637",
+  "buildRun": "https://github.com/oe/cors-unlocker/actions/runs/46443196069",
+  "acceptanceRun": "https://github.com/oe/cors-unlocker/actions/runs/46446695920",
+  "submittedZipSha256": "3bfcce612d5a0917208cb64f0a2f2f9acf2a6c874b05362dd801d667eded2b74",
+  "runtimeHashes": {
+    "_locales/en/messages.json": "0dd63aff6c9541662c541e9567f1f41c091934ac31e1bbadca7621fae8f810f8",
+    "_locales/zh_CN/messages.json": "407c74f3ed7128ebbf51087fc4880bfbc189ae5753135ec40388c84eecb39618",
+    "action-fields.js": "126adc70b396f5726d8f0cfb79010e6108f3caeea47e9267fd1e9f92d9e892c7",
+    "appearance-settings.js": "6bd54bbd29d2e1d05061993bd7c5ff52cf424c46a054cac08cc7e6f0b139961e",
+    "icon/128.png": "427b3ed4dc4270b7f84da8529b68aff5e9269228d0148fa560d476640b890c90",
+    "icon/16.png": "cc37d0ccc5b0ff78aba0f0b17caba92882c6b28f6f6fef6e8114cb279c23c515",
+    "icon/32.png": "559fc4954a631e3e4b801a413e6080d8f6ebe228aea7c7ce6b26d476a0a904a4",
+    "icon/48.png": "35bfebdc171ad159fd38d51c47b79e6101b11ee65104b6043adae4a6f407d401",
+    "icon/connected/128.png": "675b1ae1e89bf7ef8762a2cb3d9bbd0461a276dda7fd3eb2b7aa7a5fd823062b",
+    "icon/connected/16.png": "74d3b6f7575633ed98719f5625c59228fe69ae013596f7155cea28d864275cd7",
+    "icon/connected/32.png": "88138333fef789a980ad23c3c3a2c85117c774caf2e12529116cb646f6e9d40b",
+    "icon/connected/48.png": "fc5fec2067d4ffdf54b9f2ea67dffdda6ab01797292eb7cd2b8c587b02486075",
+    "icon/connecting/128.png": "deafd44f31e58d97f4e903ae40368826ee95abd88608de56121ac46c4161eaef",
+    "icon/connecting/16.png": "2c2e688f7217dbf0ade61b2b9bd03d1bdd239c36e2da8a377555a3b981ee040f",
+    "icon/connecting/32.png": "1a7bd576f18010cd51c6206ac6e97d19680c15f238243303ac8b3789dfdd1f87",
+    "icon/connecting/48.png": "2813d105bcd423fb1987e1a64fbac572789e6b1d27bb0dfd28ade00fda7509f3",
+    "icon/error/128.png": "26d128e8ddf84460f5f55f6e5da2cb70dfa223ffe5badfba59bcbdc3a15b322e",
+    "icon/error/16.png": "b1f2cd07eae6548a253bdc53184cf4f0338453295b372ca191add22603a3517a",
+    "icon/error/32.png": "8a12ed3572053b8029f6864d53945bc387656702679b4fb27b352cb00254b9b5",
+    "icon/error/48.png": "0b6e371314fe7d335f58fee5cd2cfd836c1c2c409e39e4cca6a38003f9739ed5",
+    "icon/idle/128.png": "112e9ee60700e262cf42141f2809c6c6984ae40b26087da0da1a203035decfcd",
+    "icon/idle/16.png": "e134d04d09743774fc15956c9e271d1d2ece1e0e803ec60656c3c3d951cf32e1",
+    "icon/idle/32.png": "8bdd63551bea85d858a231688d79dc7259dc0124e8957c53bbe4dd454d97dba4",
+    "icon/idle/48.png": "fb3f0980c8c070a0e89d8fb8d541c7df8003cc141f2b4f9d8be6220c0e91d20c",
+    "icon/legacy-128.png": "2c8cdca8d2447e6102a8b38c027ccf77642ab24d1c6ef65f629e17bd6b193549",
+    "index.css": "aeb145f866e1f10b0e06a35bcec24ce010a0887944c968e40b2066cb03c8f4dd",
+    "index2.css": "5ec2e56a5bef8ded7591dcbac0de5b20e7784b5ae299ea0d55193b716339ce18",
+    "index3.css": "4ec7d0ec1166579ed08a4f089c86ebf651f279f55aa80d6f170e0a9609a14667",
+    "popover.js": "6aeba156e5e56465b6d999f4dda01dabd77c7aed342e566d3efab1d28cba8d87",
+    "proxy-state.js": "df71256dd61c06a444e2fc0f60fe9aeb0c30dfed5324e5d725f102279c899efd",
+    "rule-explanation.js": "3e36bb3fe7cd5113165ee93f1706cce5d0ca894f97feb26e37ec37e24d33e1e0",
+    "src/approve/index.html": "febcbf1d138279c4a7cc6f9ecc5f0f1283b66b41174ed6f987208e2ec73b5140",
+    "src/approve/index.js": "8a9b15cdc76c86a606380d538b6e06bfd57a68daef92d5e44d61d70c9610e4fd",
+    "src/background/index.js": "4ab6180e7fd39e1c4e9479f711620e94e378e9cff76e1f34dab911222c036edc",
+    "src/content/page-bridge.js": "2ea33a9bf4a93c961582fe9e73f8090ab7b977d6f064d9eed2f953b50c7819b8",
+    "src/options/index.html": "d579d967f99da566de9827514437997a17e779b37d53ba8b33d497a3da393122",
+    "src/options/index.js": "6a9d5e222a34416934a04c04f2ead1a1be32e8371333783d6d29cde1520dab2d",
+    "src/popup/index.html": "75235d9510c64ea44de9df099acf4df5ad3bb25b920a7c562ae4b62845e13b2b",
+    "src/popup/index.js": "d360cb008b8a8dcab40e64fa260144cd4b3b808ce8098977d7c7248ea17ae1ad",
+    "src/sidepanel/index.html": "b11d08804683e78613ba10df6fa204944d7a11336a289331921997aaa652d4a7",
+    "src/sidepanel/index.js": "0029261490e3f6618a0cb78ca7dbbf1f8792ac5d0058ddb8d66f40f13bd4d54f",
+    "src/upgrade/index.html": "0701d8787112d96ee8f0ef88fb4eb67e1da34a1117da5f36016092bc808f8a21",
+    "src/upgrade/index.js": "2c609817d71c1d771602876bc69bcdd309f45d072dfe79daf30ba0a1ea550a03",
+    "switch.js": "24df7439eb4f2d5d8eb23db25f0f5468714b7445c4e64a1ab7743b4711f5130c",
+    "tab-rule-summary.js": "cfb1a5e71fcaed9dfd954da216b496478234a6c9be0df4ec13bf28c4cc3185d1",
+    "tabs.js": "d436f9bee751d16bea4294ae1db3904506881d06c218600af17beb049b0d8b98",
+    "tailwind.css": "c28ee476f550245f1145f65deca77ce305e03eec049ccc678ae21631daecf92e",
+    "tailwind.js": "54571bf4f8bf87cab773511c3e50f262a5655ce30b7c6dcbbf15eea26c559f5f",
+    "upgrade-notice.js": "1f6537eee5d24e7dbada52cd58c50b8878055d928a64bde3249d09853f5c769a"
+  },
+  "manifest": {
+    "name": "__MSG_extName__",
+    "description": "__MSG_extDescription__",
+    "version": "2.2.0",
+    "manifest_version": 3,
+    "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3AFld2MMvgmzzV1BKbE5gAYR5zJup89WLE0Em0oQcGxRoAn6Ul45unRJq/+AqmCnwvZGt2hPyRDvX9DdWW8e1DvvhfKHGbaGvdA0NzhKsoWjKAW/zqje92kQcvRj+Pv/ER0JkmMYocjTBGIsvX19dDOf54BikCrMbfkiD13oqRk3iv0NqffoNratj1Rvz0CTb75IZYE/rx2dbBbTC9PK2RhNCrgbpU0Y9y2NV++prUq5eh7ysfzT36M/fi8eMWRwxyRIRp3U87K/ftJlEHAOKIr9+B4KoDWI01DXkQQaBeTMHNnC89Zkbq42OE+iIS+1iNXZy2VnF1gpyUuvovUFcQIDAQAB",
+    "icons": {
+      "16": "icon/16.png",
+      "32": "icon/32.png",
+      "48": "icon/48.png",
+      "128": "icon/128.png"
+    },
+    "options_page": "src/options/index.html",
+    "action": {
+      "default_icon": {
+        "16": "icon/idle/16.png",
+        "32": "icon/idle/32.png",
+        "48": "icon/idle/48.png",
+        "128": "icon/idle/128.png"
+      },
+      "default_popup": "src/popup/index.html"
+    },
+    "side_panel": {
+      "default_path": "src/sidepanel/index.html"
+    },
+    "content_scripts": [
+      {
+        "matches": [
+          "<all_urls>"
+        ],
+        "js": [
+          "src/content/page-bridge.js"
+        ],
+        "run_at": "document_start",
+        "all_frames": false
+      }
+    ],
+    "externally_connectable": {
+      "matches": [
+        "https://*.forth.ink/*"
+      ]
+    },
+    "default_locale": "en",
+    "background": {
+      "service_worker": "src/background/index.js"
+    },
+    "permissions": [
+      "declarativeNetRequest",
+      "declarativeNetRequestWithHostAccess",
+      "tabs",
+      "storage",
+      "debugger",
+      "sidePanel"
+    ],
+    "host_permissions": [
+      "<all_urls>"
+    ]
+  },
+  "status": "pending_review",
+  "automaticPublication": true,
+  "publicVersionAtSubmission": "2.1.0"
+}
