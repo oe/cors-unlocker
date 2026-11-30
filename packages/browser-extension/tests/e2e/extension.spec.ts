@@ -2507,6 +2507,7 @@ test('authorizes SDK changes through native approval and explicit popup site tru
     if (opening) {
       const review = await opening;
       await expect(review.getByText(origin, { exact: true })).toBeVisible();
+      await review.getByText('Website access', { exact: true }).click();
       await expect(review.getByText('This approval applies once. Only the Wireflip popup can trust a site for future requests.')).toBeVisible();
       await captureUX(review, 'sdk-authorization-native');
       const button = approval ? review.getByRole('button').last() : review.getByRole('button', { name: 'Cancel', exact: true });

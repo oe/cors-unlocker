@@ -99,7 +99,8 @@ test('exports selected groups to another clean profile, reproduces distinct HTTP
         await expect.poll(async () => (await request(app,'slow',400)).error).toBe('AbortError');
         await app.getByRole('button',{name:'Probe slow',exact:true}).click(); await expect(app.locator('#result')).toContainText('Client timeout');
       }
-      await receiver.control.screenshot({path:path.join(output,file+'-imported.png')});
+      await receiver.control.bringToFront();
+      await receiver.control.screenshot({timeout: 15000, path:path.join(output,file+'-imported.png')});
       await receiver.control.getByRole('button',{name:'Stop scenario',exact:true}).click();
       await expect.poll(async () => (await request(app,endpoint,400)).status).toBe(200);
       const a = JSON.parse((await request(app,'data')).body), b = JSON.parse((await request(app,'data')).body); expect(b.updatedAt).toBeGreaterThan(a.updatedAt);
