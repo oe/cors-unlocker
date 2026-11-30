@@ -14,7 +14,7 @@ import { isProxyAction, type IProxyAction, ruleGroup, type IProxyProfile, type I
 import { ActionFields, ACTION_LABELS } from '@/components/action-fields';
 import { explainRuleMatch } from '@/common/rule-explanation';
 import { needsProxy } from '@/common/quick-controls';
-import { RESOURCE_TYPES } from '@/common/request-match';
+import { COMMON_METHODS, needsCustomMethodMatcher, RESOURCE_TYPES } from '@/common/request-match';
 import { jsonProblem } from '@/common/json-editor';
 import { cn } from '@/lib/utils';
 
@@ -69,7 +69,7 @@ export type RuleDraft = {
   origins: string;
   urlPattern: string;
   caseSensitive?: boolean;
-  methods: string;
+  methods: string[];
   resourceTypes: string[];
   actions: string;
 };
@@ -79,7 +79,7 @@ export const EMPTY_DRAFT: RuleDraft = {
   enabled: true,
   origins: '',
   urlPattern: '',
-  methods: '',
+  methods: [],
   resourceTypes: ['XHR', 'Fetch'],
   actions: JSON.stringify(ACTION_TEMPLATES.responseHeaders, null, 2),
 };
@@ -95,7 +95,7 @@ export function draftFromRule(rule: IProxyRule, profiles?: IProxyProfile[]): Rul
     origins: rule.match.initiatorOrigins.join(', '),
     urlPattern: rule.match.urlPattern,
     caseSensitive: rule.match.caseSensitive,
-    methods: rule.match.methods?.join(', ') || '',
+    methods: rule.match.methods || [],
     resourceTypes: [...(rule.match.resourceTypes || [])],
     actions: JSON.stringify(rule.actions, null, 2),
   };
@@ -132,6 +132,9 @@ export function RuleEditorForm({
   renderWorkspace?: (parts: RuleEditorParts) => ReactNode;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  // Capture the opener before the edit form moves focus into its portal.
+  const [editOpener] = useState(() => !renderWorkspace && draft?.id && document.activeElement instanceof HTMLElement
+    ? document.activeElement : null);
   const [form, setForm] = useState<RuleDraft>(draft || EMPTY_DRAFT);
   const [actionTemplate, setActionTemplate] = useState<ActionTemplate>('responseHeaders');
   const [error, setError] = useState<string | null>(null);
@@ -181,7 +184,7 @@ export function RuleEditorForm({
       if (!/^https?:$/.test(new URL(testUrl).protocol) || !/^https?:$/.test(new URL(testOrigin).protocol)) throw new Error('Enter an HTTP or HTTPS page origin and request URL.');
       const rule: IProxyRule = {
         id: 'preview', name: form.name, enabled: true, source: 'user', createdAt: 0, updatedAt: 0,
-        match: { caseSensitive: form.caseSensitive, initiatorOrigins: splitList(form.origins) || [], urlPattern: form.urlPattern, methods: splitList(form.methods)?.map((method) => method.toUpperCase()), resourceTypes: form.resourceTypes },
+        match: { caseSensitive: form.caseSensitive, initiatorOrigins: splitList(form.origins) || [], urlPattern: form.urlPattern, methods: form.methods.length ? form.methods : undefined, resourceTypes: form.resourceTypes },
         actions: [],
       };
       const reasons = explainRuleMatch(rule, new URL(testOrigin).origin, { url: testUrl, method: testMethod, resourceType: testType }, __TARGET__ === 'firefox');
@@ -221,6 +224,9 @@ export function RuleEditorForm({
       if (!Array.isArray(actions) || actions.length === 0 || !actions.every(isProxyAction)) {
         throw new Error('Check action fields: valid header names, status 100–599, delay 0–30,000 ms and HTTP(S) redirect URLs are required.');
       }
+      if (isFirefox && needsCustomMethodMatcher(form.methods) && actions.some((action: IProxyAction) => action.type === 'cors')) {
+        throw new Error('Firefox CORS rules require standard request methods.');
+      }
       const origins = splitList(form.origins);
       if (!form.name.trim() || !origins?.length || !form.urlPattern.trim()) {
         throw new Error('Name, page origins, and URL pattern are required.');
@@ -239,7 +245,7 @@ export function RuleEditorForm({
               initiatorOrigins: origins,
               urlPattern: form.urlPattern.trim(),
               ...(form.caseSensitive !== undefined ? { caseSensitive: form.caseSensitive } : {}),
-              methods: splitList(form.methods)?.map((method) => method.toUpperCase()),
+              methods: form.methods.length ? form.methods : undefined,
               resourceTypes: form.resourceTypes.length > 0 ? form.resourceTypes : undefined,
             },
             actions,
@@ -279,7 +285,7 @@ export function RuleEditorForm({
           <FieldGroup className={cn(renderWorkspace && profiles && 'grid gap-4 @xl/field-group:grid-cols-2')}>
           <Field>
             <FieldLabel htmlFor="rule-name">{t("Name")}</FieldLabel>
-            <Input id="rule-name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+            <Input id="rule-name" autoFocus={!renderWorkspace && !!draft?.id && !form.capturedRequest} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
           </Field>
           {profiles ? <Field>
             <FieldLabel htmlFor="rule-group">{t('Group')}</FieldLabel>
@@ -306,8 +312,8 @@ export function RuleEditorForm({
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="rule-methods">{t("Methods")}</FieldLabel>
-              <Input id="rule-methods" value={form.methods} onChange={(event) => setForm({ ...form, methods: event.target.value })} placeholder={t("GET, POST (blank = all)")} />
-              <FieldDescription>{t("Comma-separated HTTP methods. Leave blank to match every method.")}</FieldDescription>
+              <MultiSelectField id="rule-methods" label={t("Methods")} options={COMMON_METHODS} custom={form.caseSensitive ? undefined : 'method'}
+                allLabel={t('All methods')} value={form.methods} onChange={methods => setForm({ ...form, methods })} />
             </Field>
             <Field>
               <FieldLabel htmlFor="rule-resources">{t("Resource types")}</FieldLabel>
@@ -377,7 +383,7 @@ export function RuleEditorForm({
             <FieldGroup className="mt-4">
               <Field><FieldLabel>{t("Test page origin")}</FieldLabel><Input aria-label={t("Test page origin")} placeholder="https://app.example.com" value={testOrigin} onChange={(e) => setTestOrigin(e.target.value)} /></Field>
               <Field><FieldLabel>{t("Test request URL")}</FieldLabel><Input aria-label={t("Test request URL")} placeholder="https://api.example.com/users" value={testUrl} onChange={(e) => setTestUrl(e.target.value)} /></Field>
-              <Field><FieldLabel>{t("Test method")}</FieldLabel><Input aria-label={t("Test method")} value={testMethod} onChange={(e) => setTestMethod(e.target.value.toUpperCase())} /></Field>
+              <Field><FieldLabel>{t("Test method")}</FieldLabel><Input list="test-method-options" aria-label={t("Test method")} value={testMethod} onChange={(e) => setTestMethod(e.target.value.toUpperCase())} /><datalist id="test-method-options">{[...new Set([...COMMON_METHODS, ...form.methods])].map(method => <option key={method} value={method} />)}</datalist></Field>
               <Field><FieldLabel>{t("Test resource type")}</FieldLabel><Select value={testType} onValueChange={(value) => value && setTestType(value)}><SelectTrigger aria-label={t("Test resource type")}><SelectValue /></SelectTrigger><SelectContent><SelectGroup>{RESOURCE_TYPES.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
               <Button variant="outline" onClick={testMatch}>{t("Test conditions")}</Button>
               {testResult ? <p role="status" className="text-sm">{testResult.split(' · ').map((reason) => translateError(reason)).join(' · ')}</p> : null}
@@ -392,12 +398,12 @@ export function RuleEditorForm({
     setEnabled: (enabled) => setForm({ ...form, enabled }),
     save: () => void save(), close: requestClose,
     matchFields, actionFields, testFields, errorMessage,
-    requiresAdvanced: !!actions && needsProxy({ source: form.source === 'legacy-cors' && actions.length === 1 && actions[0].type === 'cors' ? 'legacy-cors' : 'user', actions }),
+    debuggerHint: __TARGET__ === 'chrome' && form.enabled && !groupPaused && !!actions && needsProxy({ source: form.source === 'legacy-cors' && actions.length === 1 && actions[0].type === 'cors' ? 'legacy-cors' : 'user', match: { methods: form.methods }, actions }) ? t('Chrome shows a debugging banner on matching tabs while this rule is enabled, even with recording off.') : undefined,
   };
   return <>
     {renderWorkspace ? renderWorkspace(parts) :
       <Dialog open={!!draft} onOpenChange={(open) => { if (!open && !guide) requestClose(); }}>
-        <DialogContent className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
+        <DialogContent finalFocus={() => editOpener?.isConnected ? editOpener : true} className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-2xl">
           <DialogHeader className="shrink-0 pr-6"><DialogTitle>{form.id ? t("Edit proxy rule") : t("Create proxy rule")}</DialogTitle><DialogDescription className="sr-only">{t("Save your change, then repeat the request on the page to check the result.")}</DialogDescription></DialogHeader>
           <div data-tour-editor={!!guide} className="flex min-h-0 flex-col gap-4 overflow-y-auto">
           {form.capturedRequest ? <>
@@ -411,6 +417,7 @@ export function RuleEditorForm({
           <details><summary className="cursor-pointer text-sm font-medium">{t("Test matching")}</summary>{testFields}</details>
           {errorMessage}
           </div>
+          {parts.debuggerHint && !guide && <p className="text-xs text-muted-foreground">{parts.debuggerHint}</p>}
           {guide}
           <DialogFooter className="shrink-0 flex-row justify-end">
             {draft?.id && !guide && <Button className="mr-auto text-destructive" variant="ghost" disabled={pending} onClick={() => setConfirmDelete(true)}>{t("Delete rule")}</Button>}
@@ -429,7 +436,7 @@ export function RuleEditorForm({
 }
 
 export type RuleEditorParts = {
-  name: string; enabled: boolean; dirty: boolean; pending: boolean; requiresAdvanced: boolean; groupPaused: boolean;
+  name: string; enabled: boolean; dirty: boolean; pending: boolean; debuggerHint?: string; groupPaused: boolean;
   actionJsonReveal: number;
   setEnabled: (enabled: boolean) => void; save: () => void; close: () => void;
   matchFields: ReactNode; actionFields: ReactNode; testFields: ReactNode; errorMessage: ReactNode;

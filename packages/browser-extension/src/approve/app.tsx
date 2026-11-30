@@ -8,14 +8,13 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { ACTION_LABELS } from '@/components/action-fields';
-import type { IProxyAction } from '@/common/proxy-state';
+import type { SdkApprovalInfo } from '@/background/sdk-approval';
 import '@/common/tailwind.css';
 
-type Request = { origin: string; title: string; button: string; name: string; pattern?: string; actions: IProxyAction[]; reason?: string; credentials?: boolean };
 function Approval() {
   useLocale();
   const id = new URLSearchParams(location.search).get('id');
-  const [request, setRequest] = useState<Request | null>(null);
+  const [request, setRequest] = useState<SdkApprovalInfo | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -31,6 +30,7 @@ function Approval() {
       if (result?.error) throw new Error(result.error);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); setBusy(false); }
   };
+  const isDraft = request?.title === 'Create this rule draft?';
   return <main className="mx-auto flex max-w-lg flex-col gap-5 p-6">
     <header className="flex items-center gap-2 text-sm font-semibold"><BrandMark />Wireflip</header>
     <div><h1 className="text-xl font-semibold">{t(request?.title || 'Review website request')}</h1><p className="mt-2 break-all text-sm text-muted-foreground">{request?.origin || t('Loading…')}</p></div>
@@ -45,10 +45,13 @@ function Approval() {
           <details className="text-xs"><summary className="cursor-pointer">{t('Actions')}</summary><pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(request.actions, null, 2)}</pre></details>
         </CardContent>
       </Card>
-      <p className="text-xs text-muted-foreground">{t(__TARGET__ === 'chrome' ? 'Chrome may show its debugging indicator on matching pages. You can disable this rule in Wireflip at any time.' : request.actions.some(action => action.type === 'mockResponse') ? 'You can disable this rule in Wireflip at any time. Firefox still contacts the server and keeps its status.' : 'You can disable this rule in Wireflip at any time.')}</p>
+      {!isDraft && <p className="text-xs text-muted-foreground">{t(__TARGET__ === 'chrome' && request.usesDebugger ? 'Chrome shows a debugging banner on matching tabs while this rule is enabled, even with recording off.' : __TARGET__ === 'firefox' && request.actions.some(action => action.type === 'mockResponse') ? 'You can disable this rule in Wireflip at any time. Firefox still contacts the server and keeps its status.' : 'You can disable this rule in Wireflip at any time.')}</p>}
     </> : null}
+    <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t('Website access')}</summary>
     <p className="text-xs text-muted-foreground">{t('Saved rules persist after refresh and reopening this site. Enabled rules can affect other tabs from this origin until disabled in Wireflip.')}</p>
     <p className="text-xs text-muted-foreground">{t('This approval applies once. Only the Wireflip popup can trust a site for future requests.')}</p>
+    </details>
+    {isDraft && <p className="text-sm">{t('This draft starts disabled. Review it before turning it on.')}</p>}
     <div className="flex justify-end gap-2">
       <Button variant="outline" disabled={busy} onClick={() => request ? void decide(false) : window.close()}>{t('Cancel')}</Button>
       <Button disabled={!request || busy} onClick={() => void decide(true)}>{t(busy ? 'Preparing…' : request?.button || 'Allow change')}</Button>

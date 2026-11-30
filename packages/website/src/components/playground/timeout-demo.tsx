@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Clock3, Folder, RotateCcw } from 'lucide-react';
 import type { InterceptSession } from 'wireflip';
 
@@ -46,12 +46,16 @@ async function loadProjects(previewDelay = false): Promise<View> {
 export default function TimeoutDemo({ session, connecting }: { session: InterceptSession | null; connecting: boolean }) {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [ruleId, setRuleId] = useState('');
+  type RulePhase = 'unknown' | 'disabled' | 'paused' | 'preparing' | 'ready';
+  const [phase, setPhase] = useState<RulePhase>('unknown');
+  const previousRule = useRef('');
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [restored, setRestored] = useState(false);
   const canActivate = session?.capabilities.ruleActivation && session.capabilities.ruleManagement;
-  const active = !!ruleId || preview;
+  const active = preview || (!!ruleId && phase !== 'disabled' && phase !== 'paused');
+  const requestVersion = useRef(0);
 
   function remember(id: string) {
     setRuleId(id);
@@ -63,16 +67,17 @@ export default function TimeoutDemo({ session, connecting }: { session: Intercep
 
   useEffect(() => {
     let live = true;
-    let revision = 0;
     const refresh = async () => {
-      const current = ++revision;
+      const current = ++requestVersion.current;
       const next = await loadProjects();
-      if (live && current === revision) setView(next);
+      if (live && current === requestVersion.current) setView(next);
     };
     try { setRuleId(localStorage.getItem(storageKey) || ''); } catch { /* Optional storage */ }
     void refresh();
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== storageKey) return;
+      if (event.key !== storageKey && event.key !== null) return;
+      previousRule.current = '';
+      setPhase('unknown');
       setRuleId(event.newValue || '');
       setPreview(false);
       setRestored(false);
@@ -84,37 +89,70 @@ export default function TimeoutDemo({ session, connecting }: { session: Intercep
   }, []);
 
   useEffect(() => {
-    if (!session || !ruleId) return;
+    if (!session || !ruleId || busy) return;
     let live = true;
-    void session.getStatus({ ruleId }).then(status => {
-      if (live && status.rule === null) remember('');
-    }).catch(() => { /* Keep the recovery action available. */ });
-    return () => { live = false; };
-  }, [ruleId, session]);
+    let revision = 0;
+    const sync = async () => {
+      const current = ++revision;
+      try {
+        const { rule } = await session.getStatus({ ruleId });
+        if (!live || current !== revision) return;
+        if (rule === undefined) { setPhase('unknown'); return; }
+        const next: RulePhase = rule?.groupPaused ? 'paused' : !rule?.enabled ? 'disabled' : rule.ready ? 'ready' : 'preparing';
+        const signature = ruleId + ':' + (rule === null ? 'removed' : next);
+        if (signature === previousRule.current) return;
+        previousRule.current = signature;
+        setPhase(next);
+        const version = ++requestVersion.current;
+        const projects = await loadProjects();
+        if (live && version === requestVersion.current) {
+          setView(projects);
+          setRestored((next === 'disabled' || next === 'paused') && projects.kind === 'projects');
+          if (rule === null) remember('');
+        }
+      } catch {
+        if (live && current === revision) { previousRule.current = ''; setPhase('unknown'); }
+      }
+    };
+    void sync();
+    const onVisible = () => { if (!document.hidden) void sync(); };
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [ruleId, session, busy]);
 
-  async function run(useExtension = false) {
+  async function run(useExtension = false, remove = false) {
+    ++requestVersion.current;
     setError('');
     setRestored(false);
     let expectTimeout = false;
     try {
-      if (active) {
+      if (active || remove) {
         if (ruleId) {
           if (!session) throw new Error('Reconnect Wireflip to remove the demo rule, or remove it in the extension.');
           setBusy('Confirm removal in Wireflip…');
           const result = await session.deleteRule(ruleId);
           if (!result.deleted) throw new Error('The rule is still active. Try restoring again.');
+          previousRule.current = '';
           remember('');
+          setPhase('unknown');
         }
         setPreview(false);
-      } else if (view.kind === 'projects') {
-        if (useExtension && canActivate && session) {
+      } else if (view.kind === 'projects' || (ruleId && phase === 'disabled')) {
+        if ((useExtension || ruleId) && canActivate && session) {
           setBusy('Confirm the delay in Wireflip…');
-          const rule = await session.requestRule({
+          const rule = ruleId ? await session.enableRule(ruleId) : await session.requestRule({
             name: 'Playground · Projects timeout',
             urlPattern: new URL(endpoint, location.href).href,
             methods: ['GET'],
             actions: [{ type: 'delay', milliseconds: delay }],
           });
+          setPhase(rule.ready ? 'ready' : 'preparing');
+          previousRule.current = rule.id + ':' + (rule.ready ? 'ready' : 'preparing');
           remember(rule.id);
           if (!rule.ready) throw new Error(rule.error || 'The delay is not ready. Restore the demo and try again.');
         } else setPreview(true);
@@ -122,9 +160,9 @@ export default function TimeoutDemo({ session, connecting }: { session: Intercep
       }
       setBusy(expectTimeout ? 'Waiting for projects…' : 'Loading projects…');
       setView({ kind: 'loading' });
-      const next = await loadProjects(expectTimeout && !useExtension);
+      const next = await loadProjects(expectTimeout && !useExtension && !ruleId);
       setView(next);
-      if (active && next.kind === 'projects') setRestored(true);
+      if ((active || remove) && next.kind === 'projects') setRestored(true);
       if (expectTimeout && next.kind === 'projects') setError('The request finished before the deadline. Restore the demo and try again.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Wireflip could not complete the change.');
@@ -135,12 +173,19 @@ export default function TimeoutDemo({ session, connecting }: { session: Intercep
     <div className="flex flex-col items-start gap-4 p-5 sm:p-8">
       <h2 className="text-2xl font-semibold tracking-tight">Make the projects API time out</h2>
       <p className="max-w-md text-sm leading-6 text-neutral-600">Delay the response by {delay / 1000} seconds. The project list gives up after {deadline / 1000} seconds.</p>
-      <button className="button-primary focus-ring disabled:opacity-60" disabled={!!busy || (connecting && !!ruleId) || view.kind === 'loading'} onClick={() => void run()}>
+      <button className="button-primary focus-ring disabled:opacity-60" disabled={!!busy || (!!ruleId && (connecting || !session || phase === 'paused')) || view.kind === 'loading'} onClick={() => void run()}>
         {active ? <RotateCcw size={16}/> : <Clock3 size={16}/>}
-        {busy || (active ? 'Restore projects' : view.kind === 'timeout' || view.kind === 'error' ? 'Retry loading projects' : 'Simulate timeout')}
+        {busy || (phase === 'paused' && ruleId ? 'Group paused' : phase === 'disabled' && ruleId ? 'Simulate timeout again' : active ? 'Restore projects' : view.kind === 'timeout' || view.kind === 'error' ? 'Retry loading projects' : 'Simulate timeout')}
       </button>
-      <p className="text-xs leading-5 text-neutral-600">{ruleId ? 'Live extension rule · Wireflip may ask you to confirm removal.' : 'Page preview · Only this page delays the sample response.'}</p>
-      {canActivate && !active && !busy && view.kind === 'projects' && <button className="focus-ring text-sm text-blue-700 underline" onClick={() => void run(true)}>Try with a real Wireflip rule</button>}
+      <p className="text-xs leading-5 text-neutral-600">{ruleId ? !session ? 'Reconnect Wireflip to manage the saved demo rule.' : {
+        ready: 'Live extension rule · Wireflip may ask you to confirm removal.',
+        disabled: 'The demo rule is disabled.',
+        paused: 'The demo rule’s group is paused. Enable the group in Wireflip to run it.',
+        preparing: 'The demo rule is enabled but not ready. Check it in Wireflip or restore the demo.',
+        unknown: 'Checking the saved demo rule. You can also manage it in Wireflip.',
+      }[phase] : 'Page preview · Only this page delays the sample response.'}</p>
+      {ruleId && session && !busy && (phase === 'disabled' || phase === 'paused') && <button className="focus-ring text-sm text-blue-700 underline" onClick={() => void run(false, true)}>Remove demo rule</button>}
+      {canActivate && !ruleId && !active && !busy && view.kind === 'projects' && <button className="focus-ring text-sm text-blue-700 underline" onClick={() => void run(true)}>Try with a real Wireflip rule</button>}
       {restored && !connecting && !canActivate && <a className="focus-ring text-sm text-blue-700 underline" href="/docs/#install">Use Wireflip on your own site →</a>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     </div>

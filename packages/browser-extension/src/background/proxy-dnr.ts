@@ -1,7 +1,7 @@
 import browser from 'webextension-polyfill';
 import { isProxyRule, type IProxyAction, type IProxyRule } from '@/common/proxy-state';
 import { logger } from '@/common/logger';
-import { globToRegex, toDnrResourceTypes } from '@/common/request-match';
+import { globToRegex, needsCustomMethodMatcher, toDnrResourceTypes } from '@/common/request-match';
 import { mergeHeaderMaps } from '@/common/validation';
 import { mergeHeaders } from '@/common/rules';
 import { hasRedirectHeaders, quickControlRules, type QuickControls } from '@/common/quick-controls';
@@ -22,6 +22,7 @@ function hashId(value: string): number {
 type ScopedTab = Pick<browser.Tabs.Tab, 'id' | 'url'>;
 
 function createCondition(rule: IProxyRule, tabs: ScopedTab[]): chrome.declarativeNetRequest.RuleCondition | null {
+  if (needsCustomMethodMatcher(rule.match.methods)) return null;
   const global = rule.match.initiatorOrigins.includes('*');
   const tabIds = tabs.flatMap((tab) => {
     if (typeof tab.id !== 'number' || !tab.url) return [];

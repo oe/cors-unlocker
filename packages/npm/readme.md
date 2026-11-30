@@ -1,6 +1,6 @@
 # wireflip
 
-> SDK 2.1.0 targets Wireflip 2.1 website authorization and rule control. Capability-check newer APIs during rollout. Basic CORS and draft APIs remain compatible with extension 2.0; installed extensions update separately from this package.
+> SDK 2.2.0 supports Wireflip 2.1 website authorization and rule control. Capability-check newer APIs during rollout. Basic CORS and draft APIs remain compatible with extension 2.0; installed extensions update separately from this package.
 
 An origin-scoped browser SDK for connecting a web app to the locally installed Wireflip extension.
 
@@ -10,28 +10,45 @@ Requires Wireflip 2.0 or later. Install from the [Chrome Web Store](https://chro
 pnpm add wireflip
 ```
 
-```ts
+Run this JavaScript in your app’s browser entry point. It adds a button and displays the result on the page.
+
+```js
 import { intercept } from 'wireflip';
 
-const session = await intercept.connect();
-console.log(session.capabilities.browser, session.capabilities.interception);
+const button = document.createElement('button');
+const status = document.createElement('output');
+document.body.append(button, status);
 
-enableCorsButton.addEventListener('click', async () => {
-  try { await session.requestCors({ reason: 'Preview staging data' }); }
-  catch (error) { console.error(error); } // Show cancellation or errors in your UI
-});
-
-createDraftButton.addEventListener('click', async () => {
+async function connect() {
+  button.disabled = true;
+  button.textContent = 'Connecting…';
   try {
-    await session.createRuleDraft({
-      name: 'Slow projects API',
-      urlPattern: 'https://api.example.com/projects/*',
-      methods: ['GET'],
-      resourceTypes: ['XHR', 'Fetch'],
-      actions: [{ type: 'delay', milliseconds: 800 }],
-    });
-  } catch (error) { console.error(error); } // Show feedback in your UI
-});
+    const session = await intercept.connect();
+    status.textContent = '';
+    button.textContent = 'Enable CORS';
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await session.requestCors({ reason: 'Preview staging data' });
+        status.textContent = 'CORS enabled for this site.';
+      } catch (error) {
+        status.textContent = error.type === 'user-cancel'
+          ? 'Request cancelled.' : error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+  } catch (error) {
+    status.textContent = error.type === 'not-installed'
+      ? 'Install or enable Wireflip, reload this page, then retry.' : error.message;
+    button.textContent = 'Retry connection';
+    button.onclick = connect;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+void connect();
 ```
 
 ## One confirmation to enable an example (Wireflip 2.1)

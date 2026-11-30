@@ -54,7 +54,7 @@ function App() {
       <section className="border-b px-1 py-1" aria-label={t('Current tab')}>
         <div className="control-row">
           <p className="min-w-0 flex-1 truncate text-sm font-medium" title={vm.origin}>{vm.origin || t(vm.ready ? 'Select an HTTP or HTTPS tab.' : 'Loading…')}</p>
-          <Button className="ml-auto" size="xs" variant="ghost" disabled={!vm.isSupported || (vm.busy && vm.phase !== 'connecting')} onClick={vm.toggleSession}>{t(sessionAction)}</Button>
+          <Button className="ml-auto" size="xs" variant="ghost" disabled={!vm.isSupported || (vm.busy && vm.phase !== 'connecting')} title={__TARGET__ === 'chrome' && !recording && vm.phase === 'disabled' ? t('Chrome shows a debugging banner while Wireflip records this tab.') : undefined} onClick={vm.toggleSession}>{t(sessionAction)}</Button>
         </div>
         {vm.isSupported && vm.status && <TabStatus origin={vm.origin} status={vm.status} summary={vm.summary} />}
         {enabled.length > 0 && <details className="mt-0.5 min-w-0 text-xs text-muted-foreground">
@@ -66,7 +66,7 @@ function App() {
         {temporary && !enabled.length && <p className="text-xs text-muted-foreground">{t('Enabled rules ({count})', { count: 0 })}</p>}
         {vm.summary.pausedGroups.length ? <p className="mt-1 text-xs text-muted-foreground">{t('Paused groups: {count}', { count: vm.summary.pausedGroups.length })} · {t('Individual switches are preserved')}</p> : null}
         {recording && <p className="mt-1 text-xs text-muted-foreground">{t('Repeat an action on the page, then open the request list below.')}</p>}
-        <Button className="mt-1 w-full" size="sm" disabled={disabled} aria-label={t('Open Inspector')} onClick={vm.openInspector}><Activity />{t('Inspect and modify requests')}<ArrowUpRight /></Button>
+        <Button className="mt-1 w-full" size="sm" disabled={disabled} onClick={vm.openInspector}><Activity />{t('Open request panel')}<ArrowUpRight /></Button>
       </section>
 
       <section aria-labelledby="quick-heading">
@@ -115,7 +115,7 @@ function App() {
           </div>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">{t('Only this tab. Reset anytime.')}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{t(__TARGET__ === 'chrome' ? 'Enabling starts Chrome debugging.' : 'Firefox CORS: response headers only.')}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{t(__TARGET__ === 'chrome' ? 'Recording or turning on a temporary change shows Chrome’s debugging banner.' : 'Firefox CORS: response headers only.')}</p>
       </section>
 
       <RuleGroupControls profiles={vm.profiles} rules={vm.siteRules} busy={disabled} toggle={(profile, enabled) => void vm.toggleGroup(profile, enabled)} />

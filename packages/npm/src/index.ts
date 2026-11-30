@@ -52,7 +52,7 @@ export interface InterceptStatus {
     credentials: boolean;
   };
   advancedMode: 'disabled' | 'connecting' | 'connected' | 'error';
-  rule?: { id: string; enabled: boolean; ready: boolean; error?: string } | null;
+  rule?: { id: string; enabled: boolean; groupPaused?: boolean; ready: boolean; error?: string } | null;
 }
 
 export interface RequestCorsOptions {

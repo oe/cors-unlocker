@@ -192,10 +192,8 @@ export function setCurrentTabRule(winId: number | undefined, rule?: IRuleItem | 
  * get current active tab rule
  * @param winId window id
  */
-export function getCurrentTabRule(winId: number) {
-  return currentTabRule[winId] || { 
-    credentials: extConfig.get().dftEnableCredentials || false 
-  };
+export async function getCurrentTabRule(winId: number) {
+  return currentTabRule[winId] || { credentials: (await extConfig.get()).dftEnableCredentials };
 }
 
 export function removeCurrentTabRule(winId: number) {

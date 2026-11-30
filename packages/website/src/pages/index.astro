@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '../components/base-layout.astro';
+import corsExample from '../../../npm/examples/request-cors.js?raw';
 import InstallLinks from '../components/install-links.astro';
 ---
 <BaseLayout title="In-browser proxy for Chrome and Firefox" description="Inspect requests, repair CORS, modify headers and mock APIs inside Chrome or Firefox—no native client or proxy server.">
@@ -55,16 +56,7 @@ import InstallLinks from '../components/install-links.astro';
       </div>
       <div class="overflow-hidden rounded-2xl border border-neutral-800 bg-[#111418] text-neutral-100 shadow-2xl">
         <div class="border-b border-neutral-700 px-5 py-3 font-mono text-xs text-neutral-400">app.ts</div>
-        <pre class="overflow-x-auto p-6 text-[13px] leading-7 sm:p-8"><code><span class="text-fuchsia-300">import</span> &#123; intercept &#125; <span class="text-fuchsia-300">from</span> <span class="text-lime-300">'wireflip'</span>;
-
-<span class="text-fuchsia-300">const</span> session = <span class="text-fuchsia-300">await</span> intercept.connect();
-
-<span class="text-fuchsia-300">await</span> session.requestCors(&#123;
-  reason: 'Preview staging data'
-&#125;);
-
-<span class="text-neutral-400">// Drafts are disabled until the user reviews them.</span>
-<span class="text-fuchsia-300">await</span> session.createRuleDraft(rule);</code></pre>
+        <pre aria-label="CORS integration example" tabindex="0" class="focus-ring max-h-96 overflow-auto p-6 text-[13px] leading-6 sm:p-8"><code>{corsExample}</code></pre>
       </div>
     </div>
   </section>

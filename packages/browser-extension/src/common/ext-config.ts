@@ -1,11 +1,5 @@
-import browser from 'webextension-polyfill';
 import { logger } from './logger';
-import {
-  APP_STATE_KEY,
-  ensureProxyAppState,
-  isProxyAppState,
-  performProxyStateOperation,
-} from './proxy-state';
+import { ensureProxyAppState } from './proxy-state';
 
 export interface IExtConfig {
   /**
@@ -33,41 +27,16 @@ const defaultConfig: IExtConfig = {
   autoCleanupDays: 30,
 };
 
-let config: IExtConfig = { ...defaultConfig };
-
+/** The legacy API reads configuration only when a caller asks for it. */
 export const extConfig = {
-  get(): IExtConfig {
-    return { ...config };
-  },
-
-  async init(): Promise<void> {
+  async get(): Promise<IExtConfig> {
     try {
       const state = await ensureProxyAppState();
-      config = this.validateConfig(state.settings);
-      logger.debug('Config loaded:', config);
+      return this.validateConfig(state.settings);
     } catch (error) {
       logger.error('Failed to load config, using defaults:', error);
-      config = { ...defaultConfig };
+      return { ...defaultConfig };
     }
-  },
-
-  async save(newConfig: Partial<IExtConfig>): Promise<void> {
-    try {
-      const validated = this.validateConfig({ ...config, ...newConfig });
-      const patch = Object.fromEntries(Object.keys(newConfig).map((key) => [key, validated[key as keyof IExtConfig]]));
-      const state = await performProxyStateOperation({ kind: 'config', config: patch });
-      config = this.validateConfig(state.settings);
-      logger.debug('Config saved:', config);
-    } catch (error) {
-      logger.error('Failed to save config:', error);
-      throw error;
-    }
-  },
-
-  async reset(): Promise<void> {
-    config = { ...defaultConfig };
-    await this.save(config);
-    logger.info('Config reset to defaults');
   },
 
   validateConfig(cfg: Partial<IExtConfig>): IExtConfig {
@@ -92,30 +61,4 @@ export const extConfig = {
     
     return validated;
   },
-
-  needsMigration(storedConfig: any): boolean {
-    // Check if all required properties exist
-    const requiredProps = Object.keys(defaultConfig);
-    return !requiredProps.every(prop => prop in storedConfig);
-  }
 };
-
-/**
- * sync ext config changes
- */
-browser.storage.onChanged.addListener(async (changes, areaName) => {
-  logger.debug(`Storage changed - ${APP_STATE_KEY}:`, changes, areaName);
-  const changed = changes[APP_STATE_KEY];
-  if (areaName !== 'local' || !changed || !isProxyAppState(changed.newValue)) return;
-  
-  try {
-    // Update local config
-    config = extConfig.validateConfig(changed.newValue.settings || {});
-    logger.debug('Config updated from storage:', config);
-  } catch (error) {
-    logger.error('Error handling config change:', error);
-  }
-});
-
-// Initialize config on module load
-extConfig.init();

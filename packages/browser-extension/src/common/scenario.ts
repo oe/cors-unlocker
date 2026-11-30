@@ -1,4 +1,5 @@
 /** Portable data, never a workspace backup or executable replay script. */
+import { COMMON_METHODS as methods } from './request-match';
 import { isProxyRule, type IProxyAction, type IProxyAppState, type IProxyRule } from './proxy-state';
 import { BROWSER_TARGET, type BrowserTarget } from './capabilities';
 
@@ -23,7 +24,7 @@ export interface ScenarioPackage {
   prerequisites: string[]; steps: string[]; expected: string[];
   requirements: string[]; bindings: ScenarioBinding[]; rules: ScenarioRule[];
 }
-const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+
 const kinds: BindingKind[] = ['origin', 'url', 'headers', 'body', 'headerNames'];
 const requirements = ['synthetic-response', 'reasoned-network-failure', 'delay', 'browser-rules'];
 const bad = () => new Error(SCENARIO_ERROR);

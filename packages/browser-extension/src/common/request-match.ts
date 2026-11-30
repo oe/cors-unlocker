@@ -1,3 +1,9 @@
+export const COMMON_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+
+export function needsCustomMethodMatcher(methods?: readonly string[]): boolean {
+  return !!methods?.some(method => method !== 'CONNECT' && !COMMON_METHODS.includes(method));
+}
+
 export const RESOURCE_TYPES = [
   'Document',
   'Stylesheet',

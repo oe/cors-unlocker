@@ -5,6 +5,9 @@ import { reconcileSavedRuleRuntime, reconcileSavedRuleTab } from './saved-rule-r
 import { resumeSavedRuleRuntime } from './rule-runtime-bridge';
 import { disableAdvancedProxyTransport, getAdvancedProxyStatus } from '@/background/advanced-proxy';
 
+/** A refused client operation still returns its normal SDK error. */
+export class SdkRequestRejected extends Error {}
+
 export function normalizeSdkRule(data: any, origin: string) {
   const input = data?.rule;
   const rule: Omit<IProxyRule, 'id' | 'createdAt' | 'updatedAt'> = {
@@ -18,13 +21,13 @@ export function normalizeSdkRule(data: any, origin: string) {
     },
     actions: Array.isArray(input?.actions) ? input.actions : [],
   };
-  if (!isProxyRule({ ...rule, id: 'approval', createdAt: 1, updatedAt: 1 })) throw new Error('Invalid rule.');
+  if (!isProxyRule({ ...rule, id: 'approval', createdAt: 1, updatedAt: 1 })) throw new SdkRequestRejected('Invalid rule.');
   return rule;
 }
 export async function ownedSdkRule(id: unknown, origin: string) {
   const state = await ensureProxyAppState();
   const rule = state.rules.find(rule => rule.id === id);
-  if (!rule || !ownsSdkRule(rule, origin)) throw new Error('This page cannot change that rule.');
+  if (!rule || !ownsSdkRule(rule, origin)) throw new SdkRequestRejected('This page cannot change that rule.');
   return rule;
 }
 export async function applySdkRule(data: any, tabId: number, origin: string, enabled = true) {

@@ -25,6 +25,7 @@ async function sync() {
   });
 }
 beforeEach(() => {
+  vi.stubGlobal('localStorage', { getItem: () => '1' });
   vi.stubGlobal('__TARGET__', 'chrome');
   // happy-dom does not implement the Web Animations API used by ScrollArea.
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -55,7 +56,7 @@ describe('request-first inspector', () => {
     const user = userEvent.setup();
     render(<Inspector />);
     const request = await screen.findByRole('button', { name: /GET.*orders/ });
-    expect(screen.getByRole('heading', { name: 'Inspector' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Request panel' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Requests (1)' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('region', { name: 'Rules for this site' })).not.toBeInTheDocument();
     await user.click(request);

@@ -72,6 +72,7 @@ async function launchContext() {
   // Intentional test reloads discard the native beforeunload prompt, not the app's draft dialog.
   control.on('dialog', (dialog) => void (dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss()));
   await control.goto(`chrome-extension://${extensionId}/src/options/index.html`);
+  await control.evaluate(() => localStorage.setItem('inspectorTourShown', '1'));
   await currentWorker();
 }
 
@@ -652,6 +653,51 @@ test('migrates v1 storage once and keeps a recovery snapshot', async () => {
   })).toEqual({ ruleIds: ['legacy-cors-9'], maxRules: 250, backupRuleId: 9 });
 });
 
+test('selects method tags and applies a custom method only to matching requests', async () => {
+  const server = createServer((_req, res) => res.end('ok'));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('Missing port');
+  const origin = 'http://127.0.0.1:' + address.port;
+  const page = await context.newPage();
+  try {
+    await page.goto(origin);
+    await control.getByRole('button', { name: 'New rule' }).click();
+    await control.getByLabel('Name', { exact: true }).fill('Custom method QA');
+    await control.getByLabel('Page origins').fill(origin);
+    await control.getByLabel('URL pattern').fill(origin + '/*');
+    await control.getByRole('button', { name: 'Methods: All methods' }).click();
+    const list = control.getByRole('listbox', { name: 'Methods', exact: true });
+    await list.getByRole('option', { name: 'POST', exact: true }).click();
+    const input = control.getByRole('textbox', { name: 'Select or add' });
+    await input.fill('not valid');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await input.fill('propfind');
+    await input.press('Enter');
+    await expect(list.getByRole('option', { name: 'PROPFIND' })).toHaveAttribute('aria-selected', 'true');
+    await input.fill('propfind');
+    await input.press('Enter');
+    await control.keyboard.press('Escape');
+    await expect(control.getByRole('button', { name: 'Methods: POST, PROPFIND' })).toBeVisible();
+    await control.getByRole('button', { name: 'Save rule' }).click();
+    await control.getByRole('button', { name: 'Edit Custom method QA' }).click();
+    await expect(control.getByRole('button', { name: 'Methods: POST, PROPFIND' })).toBeVisible();
+    const header = (method: string) => page.evaluate(async m => (await fetch('/check', { method: m })).headers.get('x-debug'), method);
+    await expect.poll(() => header('PROPFIND')).toBe('true');
+    expect(await header('POST')).toBe('true');
+    expect(await header('GET')).toBeNull();
+    await control.getByRole('button', { name: 'Remove PROPFIND' }).click();
+    await control.getByRole('button', { name: 'Remove POST' }).click();
+    await expect(control.getByRole('button', { name: 'Methods: All methods' })).toBeVisible();
+    await control.getByRole('button', { name: 'Save rule' }).click();
+    await expect.poll(() => header('GET')).toBe('true');
+  } finally {
+    await page.close();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
 test('renders the shadcn proxy workspace and popup', async () => {
   await control.reload();
   await expect(control.getByRole('heading', { name: 'Wireflip' })).toBeVisible();
@@ -710,14 +756,14 @@ test('renders the shadcn proxy workspace and popup', async () => {
 
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extensionId}/src/popup/index.html`);
-  await expect(popup.getByRole('button', { name: 'Open Inspector' })).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Open request panel' })).toBeVisible();
   await expect(popup.getByRole('heading', { name: 'Wireflip' })).toBeVisible();
   await popup.screenshot({ path: 'test-results/wireflip-popup.png', fullPage: true });
   await popup.close();
 
   const inspector = await context.newPage();
   await inspector.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html?tabId=${inspectedTabId}`);
-  await expect(inspector.getByRole('heading', { name: 'Inspector' })).toBeVisible();
+  await expect(inspector.getByRole('heading', { name: 'Request panel' })).toBeVisible();
   await expect(inspector.getByText('http://test.localhost:3000', { exact: true })).toBeVisible();
   const inspectorToggle = inspector.getByRole('button', { name: /^(Start|Stop) recording requests$/ });
   await expect(inspectorToggle).toBeEnabled();
@@ -1056,7 +1102,7 @@ test('controls site rules inline and verifies actual request effects', async () 
   panel.on('pageerror', (error) => errors.push(error.message));
   await panel.setViewportSize({ width: 420, height: 820 });
   await panel.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html?tabId=${tabId}`);
-  await expect(panel.getByRole('heading', { name: 'Inspector' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Request panel' })).toBeVisible();
   await panel.getByRole('button', { name: /^(Start|Stop) recording requests$/ }).click();
   await expect(panel.getByRole('button', { name: /^(Start|Stop) recording requests$/ })).toHaveText('Stop recording requests');
   const fetchHealth = () => target.evaluate(async () => {
@@ -1111,9 +1157,11 @@ test('controls site rules inline and verifies actual request effects', async () 
   await panel.getByRole('tab', { name: /^Rules \(/ }).click();
   await panel.getByRole('button', { name: 'Edit Console mock QA', exact: true }).click();
   await expect(panel.getByRole('heading', { name: 'Edit proxy rule' })).toBeVisible();
+  await expect(panel.getByLabel('Name', { exact: true })).toBeFocused();
   await panel.getByLabel('HTTP status', { exact: true }).fill('202');
   await panel.getByLabel('Response body', { exact: true }).fill('{"source":"edited"}');
   await panel.getByRole('button', { name: 'Save rule', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Edit Console mock QA' })).toBeFocused();
   await expect(panel.getByRole('tab', { name: /^Rules \(/ })).toHaveAttribute('aria-selected', 'true');
   await panel.getByRole('switch', { name: 'Enable Console mock QA' }).click();
   await panel.getByRole('tab', { name: /^Requests \(/ }).click();
@@ -1485,7 +1533,7 @@ test('popup controls are temporary, tab-scoped, and independent from saved rules
   await popup.setViewportSize({ width: 360, height: 600 });
   await expect(popup).toHaveTitle(/Wireflip/);
   await expect(popup.getByLabel('Current tab', { exact: true }).getByText('http://popup.localhost:3000', { exact: true })).toBeVisible();
-  await expect(popup.getByRole('button', { name: 'Open Inspector' })).toBeEnabled();
+  await expect(popup.getByRole('button', { name: 'Open request panel' })).toBeEnabled();
   await popup.getByRole('button', { name: 'Start recording requests' }).click();
   await expect(popup.getByText('Recording requests', { exact: true })).toBeVisible();
   // Merely connecting must not repair CORS.
@@ -1688,15 +1736,27 @@ test('guides a visitor through a real request and verifies the saved delay', asy
   const address = server.address();
   if (!address || typeof address === 'string') throw Error('Missing server port');
   const origin = 'http://127.0.0.1:' + address.port;
-  const page = await context.newPage(), panel = await context.newPage();
+  const page = await context.newPage();
+  let panel = await context.newPage();
   try {
+    await control.evaluate(() => localStorage.removeItem('inspectorTourShown'));
     await page.goto(origin);
     const id = await getTabId(origin);
     await panel.setViewportSize({ width: 360, height: 700 });
     await panel.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html?tabId=${id}`);
-    const hint = panel.getByRole('complementary', { name: 'Quick tour' });
+    const tourHint = () => panel.getByRole('complementary', { name: 'Quick tour' });
     const trigger = () => page.getByRole('link', { name: 'Search' }).click();
-    await panel.getByRole('button', { name: 'Quick tour' }).click();
+    await expect(tourHint()).toContainText('1/8');
+    const panelUrl = panel.url();
+    await panel.close();
+    panel = await context.newPage();
+    await panel.setViewportSize({ width: 360, height: 700 });
+    await panel.goto(panelUrl);
+    const hint = tourHint();
+    const tourButton = panel.getByRole('button', { name: 'Quick tour' });
+    await expect(tourButton).toHaveAttribute('aria-pressed', 'false');
+    await expect(hint).toHaveCount(0);
+    await tourButton.click();
     await panel.locator('button[data-tour-target=true]').click();
     await expect(hint).toContainText('2/8');
     await expect(hint.getByRole('button', { name: 'Back to page' })).toHaveCount(0);
@@ -1772,7 +1832,16 @@ test('finishes the tour by reloading a static document with no Fetch or XHR', as
     await panel.getByRole('button', { name: 'Delay', exact: true }).click();
     await checkArrow(5, 'Save rule');
     await panel.getByRole('spinbutton', { name: 'Delay in milliseconds' }).fill('250');
+    await panel.evaluate(() => {
+      document.addEventListener('focusin', event => {
+        if (event.target instanceof Element && event.target.closest('[aria-hidden="true"]')) {
+          document.documentElement.dataset.hiddenTourFocus = 'true';
+        }
+      });
+    });
     await panel.getByRole('button', { name: 'Save rule' }).click();
+    await expect(panel.getByRole('button', { name: 'Reload this page' })).toBeFocused();
+    await expect(panel.locator('html')).not.toHaveAttribute('data-hidden-tour-focus', 'true');
     await panel.getByRole('button', { name: 'Reload this page' }).click();
     await expect(hint).toContainText('Delay applied');
     await panel.getByRole('tab', { name: /^Rules/ }).click();
@@ -1806,6 +1875,7 @@ test('activity empty states replace rows cleanly after reconnecting and filterin
   const activity = panel.locator('[data-slot="scroll-area"]');
   const empty = activity.getByRole('status');
   await expect(empty).toContainText('No activity recorded yet.');
+  await expect(empty).toContainText('Click “Start recording requests”, then reload the page or try an action such as searching.');
   expect(await empty.evaluate((element) => getComputedStyle(element).paddingLeft)).toBe('8px');
   const tour = panel.getByRole('button', { name: 'Quick tour' });
   await tour.click();
@@ -1908,7 +1978,7 @@ test('reloading from the extensions manager releases active proxy sessions', asy
     expect(status.phase).toBe('connected');
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${extensionId}/src/popup/index.html?tabId=${tabId}`);
-    await popup.getByRole('button', { name: 'Open Inspector' }).click();
+    await popup.getByRole('button', { name: 'Open request panel' }).click();
     await target.bringToFront();
     await target.evaluate(() => { void fetch('/health').catch(() => undefined); });
     if (status.captureEnabled) {

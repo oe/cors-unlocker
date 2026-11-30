@@ -1,7 +1,7 @@
 import { reconcileSavedRuleRuntime, retrySavedRuleTab } from './saved-rule-runtime';
 import { needsProxy } from '@/common/quick-controls';
 import { safeScenarioError } from '@/common/scenario';
-import { normalizeSdkRule, ownedSdkRule, applySdkRule, sdkRuleResult } from './rule-approval';
+import { SdkRequestRejected, normalizeSdkRule, ownedSdkRule, applySdkRule, sdkRuleResult } from './rule-approval';
 import { approveSdkOperation, runSdkOperation, sdkApprovalInfo, resolveSdkApproval, type SdkApprovalInfo } from './sdk-approval';
 import { getSiteAccess, updateSiteAccess, ownsSdkRule } from '@/common/sdk-access';
 import browser from 'webextension-polyfill';
@@ -32,6 +32,7 @@ import {
   updateProxyRule,
   performProxyStateOperation,
   isRuleEnabled,
+  ruleGroup,
   siteCorsRule,
 } from '@/common/proxy-state';
 
@@ -171,7 +172,7 @@ export async function onExternalMessage(
         return await isOriginEnabled(origin);
       
       case 'getExtConfig':
-        return await handleGetExtConfig();
+        return await extConfig.get();
       
       case 'enable':
       case 'disable': {
@@ -183,7 +184,12 @@ export async function onExternalMessage(
         const result = await changeSiteCors(origin, sender.tab.id, requestingTab.windowId, method === 'enable', payload, {
           hosted: true, userActivated: true,
         });
-        if (result && typeof result === 'object' && 'error' in result) throw new Error(JSON.stringify(result.error));
+        if (result && typeof result === 'object' && 'error' in result) {
+          const refusal = result.error as { type?: string };
+          const detail = JSON.stringify(refusal);
+          if (refusal.type === 'user-cancel' || refusal.type === 'invalid-request') throw new SdkRequestRejected(detail);
+          throw new Error(detail);
+        }
         return result;
       }
       
@@ -194,14 +200,9 @@ export async function onExternalMessage(
         }));
     }
   } catch (error) {
-    logger.error('Error handling external message:', error);
+    if (!(error instanceof SdkRequestRejected)) logger.error('Error handling external message:', error);
     throw error;
   }
-}
-
-async function handleGetExtConfig() {
-  const config = extConfig.get();
-  return config;
 }
 
 async function handleGetRule(origin: string): Promise<IRuleItem | null> {
@@ -231,12 +232,12 @@ async function changeSiteCors(origin: string, tabId: number, parentWindowId: num
   };
   if (!enabled) {
     if (!client.userActivated && ((rule && !ownsSdkRule(rule, origin)) || !(await getSiteAccess(origin)).trusted))
-      throw new Error('Request a change from a click or keyboard action on this page.');
+      throw new SdkRequestRejected('Request a change from a click or keyboard action on this page.');
     return runSdkOperation(tabId, origin, 'CORS disabled', apply);
   }
   return approveSdkOperation({ tabId, parentWindowId, requesterOrigin: origin, userActivated: client.userActivated,
     sensitive: credentials, forceConfirmation: client.hosted || (!!rule && !ownsSdkRule(rule, origin)),
-    expiresAt: client.expiresAt, info: { origin, title: 'Enable CORS?', button: 'Allow change',
+    expiresAt: client.expiresAt, info: { origin, usesDebugger: !!rule && needsProxy(rule), title: 'Enable CORS?', button: 'Allow change',
       name: rule?.name ?? 'CORS repair', pattern: rule?.match.urlPattern, credentials, actions: [],
       reason: typeof data?.reason === 'string' ? data.reason.trim().slice(0, 160) : undefined } }, apply);
 }
@@ -260,19 +261,19 @@ async function handleSdkRequest(
   sender: browser.Runtime.MessageSender,
 ): Promise<any> {
   if (typeof sender.tab?.id !== 'number' || !sender.url || sender.frameId !== 0) {
-    throw new Error('The SDK is only available from a top-level browser tab.');
+    throw new SdkRequestRejected('The SDK is only available from a top-level browser tab.');
   }
   const pageUrl = new URL(sender.url);
   if (!isSupportedProtocol(pageUrl.protocol)) {
-    throw new Error('The SDK only supports HTTP and HTTPS pages.');
+    throw new SdkRequestRejected('The SDK only supports HTTP and HTTPS pages.');
   }
   const origin = pageUrl.origin;
   if (!checkRateLimit(`sdk:${sender.tab.id}:${origin}`)) {
-    throw new Error('SDK rate limit exceeded.');
+    throw new SdkRequestRejected('SDK rate limit exceeded.');
   }
   const method = message.payload?.method;
   const data = message.payload?.data;
-  if (JSON.stringify(data ?? null).length > 65_536) throw new Error('SDK request exceeds the 64 KB limit.');
+  if (JSON.stringify(data ?? null).length > 65_536) throw new SdkRequestRejected('SDK request exceeds the 64 KB limit.');
   const authorize = (info: Omit<SdkApprovalInfo, 'origin'>, execute: () => Promise<unknown>, sensitive = false) =>
     approveSdkOperation({ tabId: sender.tab!.id!, parentWindowId: sender.tab!.windowId, requesterOrigin: origin,
       userActivated: message.payload?.userActivated === true, supportsApproval: message.payload?.supportsApproval === true, info: { ...info, origin }, sensitive }, execute);
@@ -292,11 +293,19 @@ async function handleSdkRequest(
       const state = data?.ruleId ? await ensureProxyAppState() : undefined;
       const rule = state?.rules.find(rule => rule.id === data.ruleId && ownsSdkRule(rule, origin));
       const enabled = rule && state ? isRuleEnabled(rule, state.profiles) : false;
+      const status = rule && state ? {
+        id: rule.id,
+        enabled,
+        ...(ruleGroup(rule.id, state.profiles)?.enabled === false ? { groupPaused: true } : {}),
+        ready: enabled && (!needsProxy(rule) || execution.phase === 'connected'
+          && execution.origin === origin && execution.captureEnabled !== false),
+        error: execution.error,
+      } : null;
       return {
         origin,
         cors: await isOriginEnabled(origin),
         advancedMode: execution.phase,
-        ...(data?.ruleId ? { rule: rule ? { id: rule.id, enabled, ready: enabled && (!needsProxy(rule) || execution.phase === 'connected' && execution.origin === origin && execution.captureEnabled !== false), error: execution.error } : null } : {}),
+        ...(data?.ruleId ? { rule: status } : {}),
       };
     }
     case 'requestCors':
@@ -317,13 +326,16 @@ async function handleSdkRequest(
       const rule = normalizeSdkRule(data, origin);
       if (data?.id !== undefined) await ownedSdkRule(data.id, origin);
       const draft = method === 'createRuleDraft';
-      if (draft && data?.id !== undefined) throw new Error('A rule draft cannot update an existing rule.');
-      return authorize({ title: draft ? 'Create this rule draft?' : data?.id ? 'Update this rule?' : 'Enable this rule?',
+      if (draft && data?.id !== undefined) throw new SdkRequestRejected('A rule draft cannot update an existing rule.');
+      return authorize({ usesDebugger: !draft && needsProxy(rule), title: draft ? 'Create this rule draft?' : data?.id ? 'Update this rule?' : 'Enable this rule?',
         button: draft ? 'Create draft' : data?.id ? 'Update rule' : 'Enable rule', name: rule.name, pattern: rule.match.urlPattern, actions: rule.actions }, async () => {
         const result = await applySdkRule(data, sender.tab!.id!, origin, !draft);
         if (!draft) return result;
         const workspaceOpened = data?.openWorkspace !== false;
-        if (workspaceOpened) await browser.runtime.openOptionsPage();
+        if (workspaceOpened) {
+          // A separate editor preserves unsaved work in an existing settings tab.
+          await browser.tabs.create({ url: browser.runtime.getURL('src/options/index.html') + '?rule=' + encodeURIComponent(result.id) });
+        }
         return { ...result, enabled: false, workspaceOpened };
       }, !draft && sensitiveRule(rule.actions));
     }
@@ -332,7 +344,7 @@ async function handleSdkRequest(
     case 'deleteRule': {
       const rule = await ownedSdkRule(data?.id, origin);
       const enabled = method === 'enableRule';
-      return authorize({ title: enabled ? 'Enable this rule?' : method === 'deleteRule' ? 'Delete this rule?' : 'Disable this rule?',
+      return authorize({ usesDebugger: enabled && needsProxy(rule), title: enabled ? 'Enable this rule?' : method === 'deleteRule' ? 'Delete this rule?' : 'Disable this rule?',
         button: method === 'deleteRule' ? 'Delete rule' : enabled ? 'Enable rule' : 'Disable rule', name: rule.name, pattern: rule.match.urlPattern, actions: rule.actions }, async () => {
         const current = await ownedSdkRule(data?.id, origin);
         // Do not apply an approval to a rule that changed while its details were displayed.
@@ -351,7 +363,7 @@ async function handleSdkRequest(
       await browser.runtime.openOptionsPage();
       return undefined;
     default:
-      throw new Error(`Unsupported SDK method: ${String(method)}`);
+      throw new SdkRequestRejected(`Unsupported SDK method: ${String(method)}`);
   }
 }
 
@@ -540,7 +552,7 @@ export async function onRuntimeMessage(
   } catch (error) {
     const reported = message?.type === 'proxyStateOperation' && ['importScenario', 'deleteScenario'].includes(message.payload?.kind)
       ? safeScenarioError(error) : error;
-    logger.error('Error handling runtime message:', reported);
+    if (!(reported instanceof SdkRequestRejected)) logger.error('Error handling runtime message:', reported);
     const messageText = reported instanceof Error ? reported.message : 'Unknown error';
     return message?.type === 'sdkRequest' ? { error: { type: 'invalid-request', message: messageText } } : { error: messageText };
   }

@@ -1,3 +1,4 @@
+import { needsCustomMethodMatcher } from './request-match';
 import type { IProxyRule } from './proxy-state';
 
 /** Session-only state. Never written to the persistent rule store. */
@@ -46,7 +47,8 @@ export function quickControlRules(origin: string, controls: QuickControls): IPro
   ];
 }
 
-export function needsProxy(rule: Pick<IProxyRule, 'source' | 'actions'>): boolean {
+export function needsProxy(rule: Pick<IProxyRule, 'source' | 'actions'> & { match?: Pick<IProxyRule['match'], 'methods'> }): boolean {
+  if (needsCustomMethodMatcher(rule.match?.methods)) return true;
   if (rule.source === 'legacy-cors') return false;
   return hasRedirectHeaders(rule) || rule.actions.some((action) => ['cors', 'delay', 'networkFailure', 'mockResponse'].includes(action.type));
 }
@@ -58,7 +60,8 @@ export function hasRedirectHeaders(rule: Pick<IProxyRule, 'actions'>): boolean {
 }
 
 /** Mixed rules can keep their browser actions active after the tab session stops. */
-export function hasPersistentActions(rule: Pick<IProxyRule, 'source' | 'actions'>): boolean {
+export function hasPersistentActions(rule: Pick<IProxyRule, 'source' | 'actions'> & { match?: Pick<IProxyRule['match'], 'methods'> }): boolean {
+  if (needsCustomMethodMatcher(rule.match?.methods)) return false;
   if (hasRedirectHeaders(rule) && !rule.actions.some((action) => action.type === 'block')) return false;
   return rule.source === 'legacy-cors'
     || rule.actions.some((action) => ['setRequestHeaders', 'setResponseHeaders', 'redirect', 'block'].includes(action.type));

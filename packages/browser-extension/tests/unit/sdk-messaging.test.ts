@@ -14,6 +14,7 @@ vi.mock('../../src/common/proxy-state', async importOriginal => {
   const actual = await importOriginal<typeof import('../../src/common/proxy-state')>();
   return { ...actual, ensureProxyAppState: async () => state, performProxyStateOperation: vi.fn(), updateProxyRule: vi.fn(), addProxyRule: vi.fn(), removeProxyRule: vi.fn() };
 });
+import { logger } from '../../src/common/logger';
 import { sdkRuleResult } from '../../src/background/rule-approval';
 import { resumeSavedRuleRuntime } from '../../src/background/rule-runtime-bridge';
 import type { IProxyRule } from '../../src/common/proxy-state';
@@ -49,6 +50,7 @@ it('permits a one-time CORS request on a manual site rule and keeps general mana
   expect(approve).not.toHaveBeenCalled();
 });
 it('rejects manual and cross-origin rule IDs before approval', async () => {
+  const log = vi.spyOn(logger, 'error');
   state.rules.push({ ...rule, id: 'manual', sdkOrigin: undefined });
   for (const method of ['requestRule', 'enableRule', 'disableRule', 'deleteRule']) {
     expect(await sdk(method, { id: 'manual', rule })).toMatchObject({ error: { type: 'invalid-request' } });
@@ -56,7 +58,30 @@ it('rejects manual and cross-origin rule IDs before approval', async () => {
   }
   expect(approve).not.toHaveBeenCalled();
   expect((await sdk('getStatus', { ruleId: 'manual' })).rule).toBeNull();
+  expect(log).not.toHaveBeenCalled();
+  log.mockRestore();
 });
+it('distinguishes paused groups from disabled rules in SDK status', async () => {
+  state.profiles = [{ enabled: false, ruleIds: ['owned'] }];
+  expect((await sdk('getStatus', { ruleId: 'owned' })).rule).toMatchObject({ enabled: false, ready: false, groupPaused: true });
+  state.profiles[0].enabled = true;
+  state.rules[0].enabled = false;
+  const disabled = (await sdk('getStatus', { ruleId: 'owned' })).rule;
+  expect(disabled).toMatchObject({ enabled: false, ready: false });
+  expect(disabled.groupPaused).toBeUndefined();
+});
+it('explains the Chrome banner only for approvals that enable a debugger-based rule', async () => {
+  const delay = { ...rule, actions: [{ type: 'delay', milliseconds: 250 }] };
+  await sdk('requestRule', { rule: delay });
+  expect(approve.mock.lastCall?.[0].info.usesDebugger).toBe(true);
+  await sdk('createRuleDraft', { rule: delay });
+  expect(approve.mock.lastCall?.[0].info.usesDebugger).toBe(false);
+  await sdk('requestRule', { rule });
+  expect(approve.mock.lastCall?.[0].info.usesDebugger).toBe(false);
+  await sdk('requestCors');
+  expect(approve.mock.lastCall?.[0].info.usesDebugger).toBe(false);
+});
+
 it('does not expose trust through SDK, options, or page runtime requests', async () => {
   const payload = { origin, tabId: 1, trusted: true };
   expect(await sdk('setSdkSiteTrust', payload)).toMatchObject({ error: { type: 'invalid-request' } });

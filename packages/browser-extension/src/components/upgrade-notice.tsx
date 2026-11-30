@@ -70,7 +70,7 @@ export function UpgradeNotice({ onViewRules, onViewRecovery, expanded = false, o
         <summary className="cursor-pointer">{t('What changed in 2.0')}</summary>
         <div className="mt-2 flex flex-col gap-2">
           <p>{t('Inspect requests, create local mocks, and test delays and failures. Saved rules and temporary tab controls are separate.')}</p>
-          <p>{t('Use Inspector for request activity, Rules for saved configurations, and Data & recovery for backups. Existing site CORS rules remain available in the popup.')}</p>
+          <p>{t('Use the request panel for request activity, Rules for saved configurations, and Data & recovery for backups. Existing site CORS rules remain available in the popup.')}</p>
           <p>{t('Enabled rules run automatically on matching pages.')}</p>
           <p>{t('Stopping recording clears temporary changes. Saved rules keep running.')}</p>
           <p>{t(__TARGET__ === 'chrome'

@@ -12,26 +12,45 @@ description: Connect your web application to Wireflip with the optional npm SDK,
 pnpm add wireflip
 ```
 
-```ts
+Run this JavaScript in your app’s browser entry point. It adds a button and displays the result on the page.
+
+```js
 import { intercept } from 'wireflip';
 
-const session = await intercept.connect();
-console.log(session.origin, session.capabilities);
+const button = document.createElement('button');
+const status = document.createElement('output');
+document.body.append(button, status);
 
-if (session.capabilities.interception.responseMock === 'body-replacement') {
-  console.log('Mocks preserve the upstream HTTP status in this browser.');
+async function connect() {
+  button.disabled = true;
+  button.textContent = 'Connecting…';
+  try {
+    const session = await intercept.connect();
+    status.textContent = '';
+    button.textContent = 'Enable CORS';
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await session.requestCors({ reason: 'Preview staging data' });
+        status.textContent = 'CORS enabled for this site.';
+      } catch (error) {
+        status.textContent = error.type === 'user-cancel'
+          ? 'Request cancelled.' : error.message;
+      } finally {
+        button.disabled = false;
+      }
+    };
+  } catch (error) {
+    status.textContent = error.type === 'not-installed'
+      ? 'Install or enable Wireflip, reload this page, then retry.' : error.message;
+    button.textContent = 'Retry connection';
+    button.onclick = connect;
+  } finally {
+    button.disabled = false;
+  }
 }
 
-const status = await session.getStatus();
-
-enableCorsButton.addEventListener('click', async () => {
-  try {
-    await session.requestCors({ credentials: false, reason: 'Preview staging API data' });
-  } catch (error) {
-    // Show cancellation or errors in your application's interface
-    console.error(error);
-  }
-});
+void connect();
 ```
 
 Website mutations require approval in a Wireflip-owned window by default, including enabling CORS and creating drafts. A site can disable its site-specific CORS setting from a click or keyboard action without a second confirmation. Start these requests from a real click or keyboard action. The real top-level page origin determines their scope.
@@ -78,25 +97,7 @@ The legacy `isExtInstalled`, `isEnabled`, `enable`, `disable`, `openExtOptions`,
 
 ## Handle unavailable extensions and cancellation
 
-Install and enable the extension before connecting. Handle errors in your own interface so declining a request does not break the application.
-
-```ts
-import { intercept, InterceptError } from 'wireflip';
-
-// Connect first and handle installation errors in your application's UI.
-const session = await intercept.connect();
-enableCorsButton.addEventListener('click', async () => {
-  try {
-    await session.requestCors({ reason: 'Preview staging data' });
-  } catch (error) {
-    if (error instanceof InterceptError && error.type === 'user-cancel') {
-      // The user declined; leave normal application behavior in place
-    } else {
-      // Offer installation or a retry without blocking the rest of the application
-    }
-  }
-});
-```
+The example above handles both connection errors and cancelled approval. If Wireflip is unavailable, the rest of the application remains usable.
 
 A connected SDK session means the website can communicate with the extension. Approved enabled rules run automatically on matching pages without starting request recording. Saved changes persist across refreshes and revisits and may affect other tabs from the same origin.
 

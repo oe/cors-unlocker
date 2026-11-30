@@ -28,7 +28,19 @@ export function TourOverlay({ step, targetId, children }: { step: number; target
       }
     }
     if (scope) restrict(scope);
-    (delay ?? control).focus({ preventScroll: true });
+    // Saving a guided rule can render the next step before the dialog releases the panel.
+    const focusTarget = delay ?? control;
+    const focusWhenVisible = () => {
+      const hidden = focusTarget.closest('[aria-hidden="true"]');
+      if (hidden) {
+        visibility.observe(hidden, { attributes: true, attributeFilter: ['aria-hidden'] });
+        return;
+      }
+      visibility.disconnect();
+      focusTarget.focus({ preventScroll: true });
+    };
+    const visibility = new MutationObserver(focusWhenVisible);
+    focusWhenVisible();
     control.scrollIntoView?.({ block: 'nearest' });
     function place() {
       if (!control || !tip) return;
@@ -51,6 +63,7 @@ export function TourOverlay({ step, targetId, children }: { step: number; target
     return () => {
       stop();
       observer.disconnect();
+      visibility.disconnect();
       for (const el of disabled) el.inert = false;
     };
   }, [step, targetId]);

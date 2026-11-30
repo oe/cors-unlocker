@@ -58,13 +58,13 @@ export const upgradeMessages: Record<string, Record<string, string>> = {
     "fr": "Inspectez les requêtes, créez des réponses simulées locales et testez les délais et les échecs. Les règles enregistrées sont séparées des contrôles temporaires de l’onglet.",
     "es": "Inspecciona solicitudes, crea respuestas simuladas locales y prueba retrasos y errores. Las reglas guardadas y los controles temporales de la pestaña se gestionan por separado."
   },
-  "Use Inspector for request activity, Rules for saved configurations, and Data & recovery for backups. Existing site CORS rules remain available in the popup.": {
-    "en": "Use Inspector for request activity, Rules for saved configurations, and Data & recovery for backups. Existing site CORS rules remain available in the popup.",
-    "zh-CN": "在“检查器”查看请求活动，在“规则”管理配置，在“数据与恢复”管理备份。Popup 中仍可使用“已有站点 CORS 规则”。",
-    "ko": "검사기에서 요청 활동, 규칙에서 저장된 설정, 데이터 및 복구에서 백업을 관리하세요. 팝업에서도 기존 사이트 CORS 규칙을 사용할 수 있습니다.",
-    "ja": "「インスペクター」で通信を確認し、「ルール」で設定を管理し、「データと復元」でバックアップを管理できます。既存のサイト CORS ルールはポップアップからも利用できます。",
-    "fr": "Utilisez l’inspecteur pour les requêtes, Règles pour les configurations et Données et récupération pour les sauvegardes. Les règles CORS existantes restent accessibles dans le popup.",
-    "es": "Usa el inspector para ver solicitudes, Reglas para las configuraciones y Datos y recuperación para las copias de seguridad. Las reglas CORS existentes siguen disponibles en el popup."
+  "Use the request panel for request activity, Rules for saved configurations, and Data & recovery for backups. Existing site CORS rules remain available in the popup.": {
+    "en": "Use the request panel for request activity, Rules for saved configurations, and Data & recovery for backups. Existing site CORS rules remain available in the popup.",
+    "zh-CN": "在“请求面板”查看请求活动，在“规则”管理配置，在“数据与恢复”管理备份。Popup 中仍可使用“已有站点 CORS 规则”。",
+    "ko": "요청 패널에서 요청 활동, 규칙에서 저장된 설정, 데이터 및 복구에서 백업을 관리하세요. 팝업에서도 기존 사이트 CORS 규칙을 사용할 수 있습니다.",
+    "ja": "「リクエストパネル」で通信を確認し、「ルール」で設定を管理し、「データと復元」でバックアップを管理できます。既存のサイト CORS ルールはポップアップからも利用できます。",
+    "fr": "Utilisez le panneau des requêtes pour suivre leur activité, Règles pour les configurations et Données et récupération pour les sauvegardes. Les règles CORS existantes restent accessibles dans le popup.",
+    "es": "Usa el panel de solicitudes para ver la actividad, Reglas para las configuraciones y Datos y recuperación para las copias de seguridad. Las reglas CORS existentes siguen disponibles en el popup."
   },
   "Advanced features start only when you choose a tab session. Chrome shows a debugging banner; stopping the session clears temporary controls.": {
     "en": "Advanced features start only when you choose a tab session. Chrome shows a debugging banner; stopping the session clears temporary controls.",

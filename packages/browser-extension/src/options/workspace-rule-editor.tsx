@@ -67,7 +67,7 @@ function EditorShell({ parts, onCopy, onDelete, headerTarget }: {
       </div>
     </Tabs>
     <footer className="shrink-0 border-t px-2 py-1 text-xs text-muted-foreground lg:px-4">
-      {parts.groupPaused ? t('Group paused. This rule will not apply until the group is enabled.') : t("Enabled rules run automatically on matching pages.")}
+      {parts.groupPaused ? t('Group paused. This rule will not apply until the group is enabled.') : parts.debuggerHint ?? t("Enabled rules run automatically on matching pages.")}
     </footer>
   </section>;
 }

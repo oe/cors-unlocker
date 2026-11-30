@@ -72,6 +72,17 @@ describe('storage.ts', () => {
     ;(browser.storage.local.set as any).mockResolvedValue(undefined)
   })
 
+  it('reads legacy configuration on demand without messaging the worker during module import', async () => {
+    const { default: browser } = await import('webextension-polyfill')
+    const { migrateLegacyState } = await import('../../src/common/proxy-state')
+    const state = migrateLegacyState([], { maxRules: 250 }, 1)
+    vi.mocked(browser.storage.local.get).mockResolvedValue({ proxyAppState: state })
+    const { extConfig } = await vi.importActual<typeof import('../../src/common/ext-config')>('../../src/common/ext-config')
+    expect(browser.storage.local.get).not.toHaveBeenCalled()
+    expect(browser.runtime.sendMessage).not.toHaveBeenCalled()
+    expect(await extConfig.get()).toMatchObject({ maxRules: 250 })
+  })
+
   describe('dataStorage.getRules', () => {
     it('should return cached rules if available', async () => {
       const mockRules = [

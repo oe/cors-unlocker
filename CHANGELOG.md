@@ -1,14 +1,16 @@
 # Changelog
 
-## 2.2.0 — release candidate
+## 2.2.0
 
-- Follow the Inspector tour to record a page action, identify its request among background traffic, apply a delay and verify the result.
-- See enabled rules for the current site in the Popup and in the Inspector’s Rules tab. A blue toolbar icon indicates enabled traffic changes, and a red REC badge indicates recording.
+- Follow the request panel tour to record a page action, identify its request among background traffic, apply a delay and verify the result.
+- See enabled rules for the current site in the Popup and in the request panel’s Rules tab. A blue toolbar icon indicates enabled traffic changes, and a red REC badge indicates recording.
 - Edit, disable or delete a saved rule in the side panel. Setting the same delay again from a captured request opens the existing standalone rule.
 - Try an API timeout and restore the response directly in the Playground. With Wireflip installed, repeat the exercise using a real, site-scoped rule.
 - Export and review reusable request scenarios and rule groups before enabling them.
 - Chrome uses passive network events for recording alone and activates interception when traffic needs modification. Header-only rules continue to use native browser rules.
 - Keep existing SDK entry points and rule storage compatible, improve Firefox store discovery and support calling the SDK availability check as a standalone function.
+
+- Website-created drafts open directly in the editor and start disabled. SDK examples show how to handle approval, cancellation and reconnection.
 
 ## 2.1.0
 

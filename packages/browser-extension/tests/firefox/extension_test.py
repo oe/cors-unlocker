@@ -50,6 +50,9 @@ class Fixture(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+    do_PROPFIND = do_GET
+
+
 class WebDriverError(AssertionError):
     def __init__(self, detail):
         self.code = detail.get('value', {}).get('error')
@@ -607,6 +610,12 @@ class FirefoxTests(unittest.TestCase):
         self.assertEqual(json.loads(self.fetch('/combo-source')['body'])['path'], '/combo-target')
         self.message('saveProxyRule', rule={'id': rule['id'], 'enabled': False})
         self.assertEqual(json.loads(self.fetch('/combo-source')['body'])['path'], '/combo-source')
+
+    def test_custom_method_header_rule_runs_without_recording(self):
+        self.save([{'type': 'setResponseHeaders', 'headers': {'X-Custom-Method': 'yes'}}],
+                  '/echo', methods=['PROPFIND'])
+        self.assertEqual(self.fetch('/echo', method='PROPFIND')['headers'].get('x-custom-method'), 'yes')
+        self.assertNotIn('x-custom-method', self.fetch('/echo')['headers'])
 
     def test_delay_failure_tooltip_and_recovery(self):
         self.start(delayMs=500)

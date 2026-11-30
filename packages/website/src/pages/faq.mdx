@@ -20,7 +20,7 @@ Yes. The first v2 startup performs a one-time migration, keeps a local recovery 
 
 ## Why does Chrome show a debugging banner?
 
-Chrome's `debugger` API supports saved Mock, delay and CORS rules, optional recording and temporary tab controls. In 2.1, enabled saved rules automatically prepare matching tabs, so the browser may show its native debugging indicator without recording. Browser-managed header, redirect and blocking actions do not themselves need CDP.
+Chrome displays its own debugging banner when Wireflip connects to a tab to record requests, apply a temporary change, or run a rule that needs the debugger (for example, a delay or mock response). The **REC** badge tells you whether Wireflip is recording. An enabled rule can keep the banner visible after you stop recording. To end that connection, stop recording, reset temporary changes, and disable any debugger-based rules that still apply to the tab.
 
 ## When does a tab session stop?
 

@@ -21,7 +21,7 @@ See the [migration guide](packages/website/src/pages/migration.mdx) for the API 
 - **Rules workspace** — full-window navigation, compact searchable rule list, and a dedicated editor with Match / Actions / Test sections. Configure actions with structured forms, with JSON available as an advanced option.
 - **Rule engine** — match page origins, request URL globs, methods, and resource types; test unsaved conditions without sending requests. Actions are validated data, not arbitrary JavaScript.
 - **Actions** — CORS repair, request/response headers, redirects, blocking, static mocks, delays, and simulated network failures.
-- **Site controls** — manage the current site's rules in the side panel, create or edit rules from captured requests, and inspect recorded matches and applied changes with sensitive headers masked.
+- **Request panel** — manage the current site's rules in the side panel, create or edit rules from captured requests, and inspect recorded matches and applied changes with sensitive headers masked.
 - **Local-only operation** — rules and logs stay in the extension; logs are held in memory and cleared when the service worker stops.
 - **Safe v1 upgrade** — the first 2.0 startup migrates `allowedOrigins` and `extConfig` into the v2 schema and stores a recovery snapshot. After migration, v2 storage is the only source of truth.
 
@@ -29,7 +29,7 @@ See the [migration guide](packages/website/src/pages/migration.mdx) for the API 
 
 Organize rules by scenario, such as Local development or Staging. In the workspace, choose **New group**, add rules with the group's **+** button, or change a rule's **Group** in the editor. Groups can be renamed and collapsed; searching reveals matching rules even inside collapsed groups.
 
-Turning a group off pauses all its saved rules while remembering each individual switch. Turning it back on restores only the rules that were already on. Popup and Inspector show groups relevant to the current site, with **Group paused** beside paused rules. Group switches affect all matching supported tabs. Restoring a group automatically prepares its enabled rules, including mocks and delays.
+Turning a group off pauses all its saved rules while remembering each individual switch. Turning it back on restores only the rules that were already on. Popup and Request panel show groups relevant to the current site, with **Group paused** beside paused rules. Group switches affect all matching supported tabs. Restoring a group automatically prepares its enabled rules, including mocks and delays.
 
 Deleting an ordinary group moves its rules to **Ungrouped**, retaining individual switches. Enabled rules in a paused group resume, as the deletion dialog explains. Scenario-imported groups are different: deleting one removes its rules instead of resuming a paused fault. Grouping does not change execution priority or request matching. Export/import includes group membership and paused states; merge retains current settings and merges groups by ID, including imported group switches.
 
@@ -41,7 +41,7 @@ Try the three [synthetic HTTP examples](examples/scenarios/README.md) with the e
 
 ## Popup debugging controls
 
-The popup controls the current tab: open Inspector, start or stop recording, pause relevant rule groups, and apply temporary CORS repair, HTTP-cache bypass (Chrome), Fetch/XHR delay or simulated failure.
+The popup controls the current tab: open Request panel, start or stop recording, pause relevant rule groups, and apply temporary CORS repair, HTTP-cache bypass (Chrome), Fetch/XHR delay or simulated failure.
 
 Temporary controls start their required execution automatically. They affect only this tab and reset when cleared, when recording stops, when the tab closes, or on navigation to another origin. They never create saved rules. Disabling temporary CORS does not disable an independently enabled saved CORS rule.
 
@@ -59,7 +59,7 @@ Chrome may display its native debugging indicator on matching pages. Stopping it
 
 ## First request: mock an API response
 
-1. Open your application tab, then choose **Inspect and modify requests** from the popup.
+1. Open your application tab, then choose **Open request panel** from the popup.
 2. Choose **Start recording requests** and trigger the API request in your application.
 3. Select the request in the **Requests** tab, then choose **Mock** (Chrome) or **Replace body** (Firefox).
 4. Enter the response body and save. The captured page origin, URL, method, and resource type are already filled in.
@@ -86,7 +86,7 @@ permission is required.
 
 ## Architecture
 
-The extension UI supports English, Simplified Chinese, Korean, Japanese, French and Spanish. It follows the browser language by default, falling back to English. The language selector in the settings header updates the options page, popup and Site controls, including other open surfaces, without discarding drafts. The preference is saved locally as `uiLanguage`, separately from portable rule configuration and v1 migration. Rule names, URLs, HTTP/CDP identifiers and raw browser diagnostics are not translated. Website and store listing localization are separate work.
+The extension UI supports English, Simplified Chinese, Korean, Japanese, French and Spanish. It follows the browser language by default, falling back to English. The language selector in the settings header updates the options page, popup and Request panel, including other open surfaces, without discarding drafts. The preference is saved locally as `uiLanguage`, separately from portable rule configuration and v1 migration. Rule names, URLs, HTTP/CDP identifiers and raw browser diagnostics are not translated. Website and store listing localization are separate work.
 
 | Browser path | API | Best for | Disclosure |
 | --- | --- | --- | --- |
@@ -147,7 +147,7 @@ Data & migration accepts v1 rule exports and complete v2 state exports. Import f
 
 The rule editor protects unsaved changes when switching rules or tabs and when closing the editor. Search and filters preserve the current draft. Browser reload/close uses the browser's native unsaved-changes prompt. The compact side-panel editor shares the same action forms and close protection.
 
-Use ⌘/Ctrl+K to search, arrow keys or Home/End on rule rows to select, and ⌘/Ctrl+S to save. Toggling another rule keeps the current draft intact. Duplicate creates a disabled draft that only becomes a stored rule after saving. Narrow windows switch between the list and editor instead of stacking them. Rule enabled state does not indicate whether an advanced-proxy tab is connected; verify actual effects in Site controls.
+Use ⌘/Ctrl+K to search, arrow keys or Home/End on rule rows to select, and ⌘/Ctrl+S to save. Toggling another rule keeps the current draft intact. Duplicate creates a disabled draft that only becomes a stored rule after saving. Narrow windows switch between the list and editor instead of stacking them. Rule enabled state does not indicate whether an advanced-proxy tab is connected; verify actual effects in Request panel.
 
 ## Store marketing assets
 
@@ -196,7 +196,7 @@ The check runs TypeScript, ESLint, unit tests, the production Chrome build, and 
 - the popup and workspace render;
 - resource types support consecutive selections and persist after saving;
 - structured multi-action forms, condition testing, draft protection and import preview/recovery work;
-- editing a mock in Site controls changes the next real response, and disabling it restores the server response;
+- editing a mock in Request panel changes the next real response, and disabling it restores the server response;
 - enabled saved CORS repairs a failing preflight automatically on supported Chrome pages;
 - one native approval activates a Playground rule, another matching tab uses it, stopping recording preserves it, and disabling the rule restores the server response;
 - preflight and response activity appears in the request log;
@@ -232,5 +232,5 @@ MIT
 Chrome records unmodified traffic through passive Network events. A rule or temporary control that changes requests on the site switches the recording tab to Fetch interception. Removing the last applicable change returns recording to passive observation. Disable cache on its own also works without pausing requests.
 
 Both engines evict internal log indexes along with visible records. Log notifications are combined in
-100 ms windows per tab; Inspector refreshes logs without rereading rule storage on every notification.
+100 ms windows per tab; Request panel refreshes logs without rereading rule storage on every notification.
 Releasing an execution connection cancels its outstanding delay timers. Stopping recording keeps the connection and saved actions when an enabled saved rule still needs them.

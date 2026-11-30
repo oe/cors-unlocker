@@ -11,6 +11,7 @@ export interface SdkApprovalInfo {
   actions: IProxyAction[];
   reason?: string;
   credentials?: boolean;
+  usesDebugger?: boolean;
 }
 type Pending = {
   id: string; tabId: number; requesterOrigin: string; info: SdkApprovalInfo;

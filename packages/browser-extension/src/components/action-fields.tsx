@@ -1,5 +1,7 @@
 import { t } from '@/common/i18n';
-import { useState } from 'react';
+import { COMMON_METHODS } from '@/common/request-match';
+import { MultiSelectField } from './multi-select-field';
+import { useId, useState } from 'react';
 import type { IProxyAction, ProxyHeaderMap } from '@/common/proxy-state';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,6 +42,7 @@ function Headers({ value, onChange }: { value: ProxyHeaderMap; onChange: (value:
 }
 
 export function ActionFields({ action, onChange }: { action: IProxyAction; onChange: (value: IProxyAction) => void }) {
+  const id = useId();
   switch (action.type) {
     case 'setRequestHeaders':
     case 'setResponseHeaders':
@@ -64,8 +67,12 @@ export function ActionFields({ action, onChange }: { action: IProxyAction; onCha
       return <FieldGroup>
         <Field><FieldLabel>{t("Allow credentials")}</FieldLabel><Switch aria-label={t("Allow credentials")} checked={action.allowCredentials} onCheckedChange={(allowCredentials) => onChange({ ...action, allowCredentials, allowOrigin: allowCredentials ? 'initiator' : action.allowOrigin })} /></Field>
         <Field><FieldLabel>{t("Echo page origin")}</FieldLabel><Switch aria-label={t("Echo page origin")} disabled={action.allowCredentials} checked={action.allowOrigin === 'initiator'} onCheckedChange={(echo) => onChange({ ...action, allowOrigin: echo ? 'initiator' : '*' })} /><FieldDescription>{t("Required when credentials are allowed.")}</FieldDescription></Field>
-        <Field><FieldLabel>{t("Allowed methods")}</FieldLabel><Input aria-label={t("Allowed methods")} value={action.allowMethods.join(', ')} onChange={(e) => onChange({ ...action, allowMethods: e.target.value.split(',').map((s) => s.trim().toUpperCase()) })} /></Field>
-        <Field><FieldLabel>{t("Allowed headers")}</FieldLabel><Input aria-label={t("Allowed headers")} value={action.allowHeaders.join(', ')} onChange={(e) => onChange({ ...action, allowHeaders: e.target.value.split(',').map((s) => s.trim()) })} /></Field>
+        <Field><FieldLabel htmlFor={id + '-methods'}>{t("Allowed methods")}</FieldLabel>
+          <MultiSelectField id={id + '-methods'} label={t("Allowed methods")} options={COMMON_METHODS} custom="method"
+            value={action.allowMethods} allLabel={t('None selected')} onChange={allowMethods => onChange({ ...action, allowMethods })} /></Field>
+        <Field><FieldLabel htmlFor={id + '-headers'}>{t("Allowed headers")}</FieldLabel>
+          <MultiSelectField id={id + '-headers'} label={t("Allowed headers")} options={['Authorization', 'Content-Type', 'Accept', 'X-Requested-With']} custom="header"
+            value={action.allowHeaders} allLabel={t('None selected')} onChange={allowHeaders => onChange({ ...action, allowHeaders })} /></Field>
       </FieldGroup>;
     case 'block':
       return <p className="text-sm text-muted-foreground">{t("Matching requests are blocked. No additional configuration is needed.")}</p>;

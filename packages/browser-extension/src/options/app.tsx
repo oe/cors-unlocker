@@ -33,7 +33,18 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
   state: IProxyAppState; reload: () => Promise<void>; navigate: (action: () => void) => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const [draft, setDraft] = useState<RuleDraft | null>(null);
+  const [draft, setDraft] = useState<RuleDraft | null>(() => {
+    const id = new URLSearchParams(location.search).get('rule');
+    const rule = state.rules.find(item => item.id === id);
+    return rule ? draftFromRule(rule, state.profiles) : null;
+  });
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.has('rule')) {
+      url.searchParams.delete('rule');
+      history.replaceState(null, '', url);
+    }
+  }, []);
   const [headerTarget, setHeaderTarget] = useState<HTMLDivElement | null>(null);
   const [pendingDelete, setPendingDelete] = useState<IProxyRule | null>(null);
   const [query, setQuery] = useState('');
@@ -157,7 +168,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
       <BrandMark />
       <h2 className="text-lg font-medium">{t(state.rules.length ? 'Choose a rule to edit' : 'Make your first request change')}</h2>
-      <p className="max-w-sm text-sm text-muted-foreground">{t('Open the extension on your app, choose Inspect and modify requests, then select a request to start.')}</p>
+      <p className="max-w-sm text-sm text-muted-foreground">{t('On your website, open the request panel to record and select a request.')}</p>
       <p className="text-xs text-muted-foreground">{t('Or create a rule manually:')}</p>
       <div className="flex flex-wrap justify-center gap-2">
         {['mock', 'delay', 'responseHeaders', 'redirect', 'block', 'cors'].map((template) => (
@@ -220,7 +231,7 @@ function ProxyRules({ state, reload, navigate, onDirtyChange }: {
             {profile && !rules.length ? <p className="p-3 text-xs text-muted-foreground">{t('No rules in this group. Use + to add one, or choose this group in a rule editor.')}</p> : null}
           </div>
         </section>)}
-        {!filtered.length ? state.rules.length ? <p className="p-6 text-sm text-muted-foreground">{t("No rules match these filters. Your draft is preserved.")}</p> : <><p className="hidden p-6 text-sm text-muted-foreground md:block">{t("Create a rule or start from a captured request in Site controls.")}</p><div className="md:hidden">{welcome}</div></> : null}
+        {!filtered.length ? state.rules.length ? <p className="p-6 text-sm text-muted-foreground">{t("No rules match these filters. Your draft is preserved.")}</p> : <><p className="hidden p-6 text-sm text-muted-foreground md:block">{t("On your website, open the request panel to record and select a request.")}</p><div className="md:hidden">{welcome}</div></> : null}
       </div>
     </aside>
     <div className={cn('min-h-0 min-w-0', !draft && 'max-md:hidden')}>

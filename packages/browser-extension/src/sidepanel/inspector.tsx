@@ -130,6 +130,14 @@ export function Inspector() {
     setEntries(nextEntries || []);
   }, [requestedTabId]);
 
+  const tourReady = tabId !== null && !!status && status.phase !== 'connecting' && status.phase !== 'error';
+  useEffect(() => {
+    if (tourReady && !localStorage.getItem('inspectorTourShown')) {
+      localStorage.setItem('inspectorTourShown', '1');
+      setTour({});
+    }
+  }, [tourReady]);
+
   const logRefresh = useRef({ running: false, again: false });
   const refreshLogs = useCallback(async () => {
     if (logRefresh.current.running) { logRefresh.current.again = true; return; }
@@ -270,7 +278,9 @@ export function Inspector() {
   const instructions = [
     '', 'Click Start recording requests to capture traffic from this tab.',
     tour?.action?.reload ? 'Waiting for the page request…' : 'Click Reload this page to record a request.',
-    'Click the first request to see its available actions.',
+    visibleEntries[0]?.resourceType?.toLowerCase() === 'document'
+      ? 'Click the page request to practise. To find a search API later, search on the page and look for a new Fetch or XHR request.'
+      : 'Click the first request to see its available actions.',
     'Choose Delay for this request.',
     'Set a delay in milliseconds, then save the rule.',
     tour?.verifyByReload ? 'Reload the page to test the delay.' : 'Repeat the same action on the page to test the delay.',
@@ -279,7 +289,7 @@ export function Inspector() {
   ];
   const highlighted = step === 3 ? visibleEntries[0]?.id : undefined;
   const coach = step > 0 && <TourOverlay step={step} targetId={highlighted}>
-    <p aria-live="polite" className="min-w-0 flex-1"><strong>{step}/8</strong> · {t(instructions[step])}</p>
+    <p aria-live="polite" className="min-w-0 flex-1"><strong>{step}/8</strong> · {t(instructions[step])}{step === 1 && __TARGET__ === 'chrome' && ' ' + t('Chrome shows a debugging banner while Wireflip records this tab.')}</p>
     <Button size="icon-xs" variant="ghost" aria-label={t('End tour')} title={t('End tour')} onClick={closeTour}><X /></Button>
   </TourOverlay>;
   const showRequest = (id: string) => {
@@ -350,7 +360,7 @@ export function Inspector() {
       }
     }
     setDraft({ ...EMPTY_DRAFT, capturedRequest: entry.url, name: `${t(template === 'mock' ? 'Mock response' : template === 'delay' ? 'Delay' : template === 'failure' ? 'Network failure' : template === 'block' ? 'Block request' : 'Set response headers')} · ${new URL(entry.url).pathname}`,
-      origins: origin, urlPattern: entry.url, methods: entry.method,
+      origins: origin, urlPattern: entry.url, methods: [entry.method.toUpperCase()],
       // Chrome can report the same fetch as XHR once interception starts.
       resourceTypes, actions: JSON.stringify(ACTION_TEMPLATES[template], null, 2) });
   };
@@ -370,11 +380,11 @@ export function Inspector() {
         <div className="flex min-w-0 items-center gap-2">
           <BrandMark />
           <div className="min-w-0">
-            <h1 className="text-sm font-semibold">{t("Inspector")}</h1>
+            <h1 className="text-sm font-semibold">{t("Request panel")}</h1>
             <p className="truncate text-xs text-muted-foreground">{origin || t("No supported tab")}</p>
           </div>
         </div>
-        <Button data-tour-target={step === 1} size="sm" variant={recording ? 'outline' : 'default'}
+        <Button title={__TARGET__ === 'chrome' && !recording ? t('Chrome shows a debugging banner while Wireflip records this tab.') : undefined} data-tour-target={step === 1} size="sm" variant={recording ? 'outline' : 'default'}
           disabled={busy || tabId === null || status?.phase === 'connecting'}
           onClick={() => void toggle(!recording)}
         >{t(status?.phase === 'connecting' ? 'Connecting…' : recording ? 'Stop recording requests' : 'Start recording requests')}</Button>
@@ -388,10 +398,10 @@ export function Inspector() {
         }}><CircleHelp />{t('Quick tour')}</Button>
       </TabStatus>}
       {step !== 5 && coach}
-      {step === 1 && <details className="text-xs text-muted-foreground">
+      {step === 1 && __TARGET__ === 'firefox' && <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">{t('About request capture')}</summary>
         <p>{t('Start recording to inspect this tab’s traffic. Saved rules work without recording.')}</p>
-        <p>{t(__TARGET__ === 'chrome' ? 'Chrome may show its debugging indicator on matching pages. You can disable this rule in Wireflip at any time.' : 'Firefox CORS: response headers only.')}</p>
+        <p>{t('Firefox CORS: response headers only.')}</p>
       </details>}
       {recording && status?.quickControls && hasActiveQuickControls(status.quickControls) && <p className="text-xs text-muted-foreground">{t('Stopping recording clears temporary changes. Saved rules keep running.')}</p>}
 
@@ -455,10 +465,10 @@ export function Inspector() {
             <p>{t(entries.length > 0 ? 'No requests match this filter.' : 'No activity recorded yet.')}</p>
             {entries.length > 0 ? (
               <Button size="sm" variant="ghost" onClick={() => setSearch('')}>{t('Clear filter')}</Button>
-            ) : (
+            ) : tabId !== null && (
               <p className="text-xs leading-4">{t(recording
                 ? 'Go back to the page and try an action, such as searching. Or reload the page. New requests will appear here.'
-                : 'See which requests this page sends when you use it.')}</p>
+                : 'Click “Start recording requests”, then reload the page or try an action such as searching.')}</p>
             )}
           </div>
         )}
