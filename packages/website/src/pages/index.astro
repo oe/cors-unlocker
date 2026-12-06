@@ -3,11 +3,12 @@ import BaseLayout from '../components/base-layout.astro';
 import corsExample from '../../../npm/examples/request-cors.js?raw';
 import InstallLinks from '../components/install-links.astro';
 ---
-<BaseLayout title="In-browser proxy for Chrome and Firefox" description="Inspect requests, repair CORS, modify headers and mock APIs inside Chrome or Firefox—no native client or proxy server.">
+<BaseLayout title="Fix CORS, Mock APIs & Modify Headers in Chrome & Firefox" description="Wireflip (formerly CORS Unlocker) is a free, open-source Chrome and Firefox extension to fix CORS errors, mock API responses, modify HTTP headers, and test slow networks locally—no proxy server or account.">
   <section class="site-shell grid items-center gap-10 py-14 md:grid-cols-[1.15fr_1fr] lg:min-h-[620px] lg:gap-20">
     <div>
-      <h1 class="max-w-xl text-[clamp(3rem,6vw,5rem)] font-semibold leading-[.98] tracking-[-.06em]">Make an API fail on demand</h1>
-      <p class="section-copy mt-6 max-w-xl text-xl">Wireflip lets you delay API requests in Chrome and Firefox. Try a timeout on a sample project list, then bring the data back with one click.</p>
+      <p class="mb-4 text-xs font-semibold uppercase tracking-[.14em] text-blue-700">Formerly CORS Unlocker · Chrome &amp; Firefox</p>
+      <h1 class="max-w-xl text-[clamp(2.75rem,5.4vw,4.6rem)] font-semibold leading-[1.02] tracking-[-.05em]">Fix CORS, mock APIs, and test failures in your browser</h1>
+      <p class="section-copy mt-6 max-w-xl text-xl">Wireflip is a free, open-source request proxy extension for Chrome and Firefox. Repair CORS headers, modify HTTP headers, return local mocks, or delay API requests—no native proxy app or account required.</p>
       <a class="button-primary focus-ring mt-7" href="/playground/">Try the timeout demo <span aria-hidden="true">→</span></a>
       <p class="mt-3 text-sm text-neutral-500">Runs in your browser. No installation needed for the preview.</p>
     </div>
@@ -80,6 +81,32 @@ import InstallLinks from '../components/install-links.astro';
       <li class="grid grid-cols-[34px_1fr] gap-4"><span class="flex size-8 items-center justify-center rounded-full bg-blue-600 text-sm text-white">2</span><div><strong>Recovery snapshot retained</strong><p class="mt-1 text-neutral-600">A local copy of the v1 data remains available for recovery.</p></div></li>
       <li class="grid grid-cols-[34px_1fr] gap-4"><span class="flex size-8 items-center justify-center rounded-full bg-blue-600 text-sm text-white">3</span><div><strong>v2 becomes the only source of truth</strong><p class="mt-1 text-neutral-600">Old settings are not read or dual-written after migration.</p></div></li>
     </ol>
+  </section>
+
+  <section class="border-t hairline bg-neutral-50 py-24 sm:py-28">
+    <div class="site-shell">
+      <h2 class="section-title max-w-3xl">How Wireflip compares</h2>
+      <p class="section-copy mt-4 max-w-2xl">Built for frontend debugging without installing a system proxy certificate or creating a cloud account.</p>
+      <div class="mt-10 overflow-x-auto rounded-2xl border hairline bg-white">
+        <table class="w-full min-w-[600px] border-collapse text-left text-sm">
+          <thead class="border-b hairline bg-neutral-50 text-neutral-600">
+            <tr>
+              <th class="px-5 py-4 font-semibold">Capability</th>
+              <th class="px-5 py-4 font-semibold text-neutral-950">Wireflip</th>
+              <th class="px-5 py-4 font-semibold">Desktop proxy (Charles / Proxyman)</th>
+              <th class="px-5 py-4 font-semibold">Cloud-synced rule extensions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-neutral-200">
+            <tr><td class="px-5 py-3.5 font-medium">No native app or root CA cert</td><td class="px-5 py-3.5 font-medium text-emerald-700">Yes — runs in browser</td><td class="px-5 py-3.5 text-neutral-600">Requires desktop app + TLS cert</td><td class="px-5 py-3.5 text-neutral-600">Yes</td></tr>
+            <tr><td class="px-5 py-3.5 font-medium">100% local, no account or telemetry</td><td class="px-5 py-3.5 font-medium text-emerald-700">Yes — open source</td><td class="px-5 py-3.5 text-neutral-600">Local, usually paid license</td><td class="px-5 py-3.5 text-neutral-600">Often requires sign-in / cloud sync</td></tr>
+            <tr><td class="px-5 py-3.5 font-medium">CORS repair, mocks, delays &amp; failures</td><td class="px-5 py-3.5 font-medium text-emerald-700">Included free</td><td class="px-5 py-3.5 text-neutral-600">Included</td><td class="px-5 py-3.5 text-neutral-600">Often gated by paid plan</td></tr>
+            <tr><td class="px-5 py-3.5 font-medium">Open-source npm SDK for web apps</td><td class="px-5 py-3.5 font-medium text-emerald-700">Yes (origin-scoped consent)</td><td class="px-5 py-3.5 text-neutral-600">No</td><td class="px-5 py-3.5 text-neutral-600">No</td></tr>
+            <tr><td class="px-5 py-3.5 font-medium">Chrome &amp; Firefox support</td><td class="px-5 py-3.5 font-medium text-emerald-700">Chrome + Firefox</td><td class="px-5 py-3.5 text-neutral-600">System-wide</td><td class="px-5 py-3.5 text-neutral-600">Varies</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
   <section class="border-t hairline py-20">

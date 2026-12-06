@@ -15,19 +15,76 @@ const pageTitle = title ? `${title} · Wireflip` : 'Wireflip · In-browser reque
 const description = frontmatter.description || Astro.props.description || 'Inspect requests, repair CORS, modify headers, mock APIs and test slow networks with the local Wireflip extension for Chrome and Firefox.';
 const canonical = new URL(Astro.url.pathname, SITE_URL).href;
 const image = new URL('/og-v2.png', SITE_URL).href;
-const structuredData = Astro.url.pathname === '/' ? {
+const pathname = Astro.url.pathname;
+const publisher = { '@type': 'Organization', name: 'forthink', url: 'https://forth.ink/' };
+const websiteRef = { '@type': 'WebSite', name: 'Wireflip', alternateName: ['CORS Unlocker', 'cors-unlocker'], url: SITE_URL };
+const faqEntities = [
+  ['Is Wireflip a VPN or network proxy?', 'No. It is a local request interception extension inside Chrome and Firefox. It does not route other applications, change your public IP, or provide geographic proxying.'],
+  ['Why did CORS Unlocker become Wireflip?', 'CORS repair is now one part of a broader request-lab workflow: observe traffic, change headers, redirect or block requests, return local mocks, and simulate slow or failing APIs.'],
+  ['Will my v1 CORS Unlocker settings survive the update?', 'Yes. The first v2 startup performs a one-time migration, keeps a local recovery snapshot, and validates the new state.'],
+  ['Why does Chrome show a debugging banner?', 'Chrome displays its standard debugging banner when Wireflip attaches to a tab to record requests, apply a temporary change, or run a debugger-based rule such as a delay or mock response.'],
+  ['Does Wireflip upload my traffic?', 'No. Rules stay in extension storage and request logs stay in memory. Wireflip has no traffic-upload or analytics endpoint.'],
+  ['Can Wireflip execute arbitrary JavaScript rules?', 'No. Wireflip accepts validated JSON action scripts so behavior stays inspectable and avoids Manifest V3 remote-code or eval issues.'],
+  ['Which npm package should I install for the SDK?', 'Install wireflip and import { intercept }. Use SDK 2.1.0 or later for website authorization. The legacy cors-unlocker bridge remains available for existing integrations.'],
+  ['Is Firefox supported?', 'Yes. Firefox uses blocking WebRequest for CORS header repair, header editing, redirects, blocking, delays, failure simulation, traffic inspection, the SDK, and response-body replacement while preserving the upstream HTTP status.'],
+];
+const structuredData = pathname === '/' ? {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
   name: 'Wireflip',
+  alternateName: ['CORS Unlocker', 'cors-unlocker'],
   url: SITE_URL,
   description,
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Chrome, Firefox',
+  browserRequirements: 'Chrome, Firefox',
   isAccessibleForFree: true,
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  featureList: [
+    'CORS header repair',
+    'HTTP request and response header modification',
+    'Local API response mocking',
+    'Network latency and failure simulation',
+    'URL redirects and request blocking',
+    'In-browser request inspector',
+    'Open-source npm SDK',
+  ],
   downloadUrl: [CHROME_STORE, FIREFOX_STORE],
-  sameAs: GITHUB_URL,
-} : { '@context': 'https://schema.org', '@type': 'WebPage', name: pageTitle, description, url: canonical, isPartOf: { '@type': 'WebSite', name: 'Wireflip', url: SITE_URL } };
+  codeRepository: GITHUB_URL,
+  sameAs: [GITHUB_URL, 'https://www.npmjs.com/package/wireflip'],
+  publisher,
+} : pathname === '/faq/' ? {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  name: pageTitle,
+  description,
+  url: canonical,
+  isPartOf: websiteRef,
+  mainEntity: faqEntities.map(([question, answer]) => ({
+    '@type': 'Question',
+    name: question,
+    acceptedAnswer: { '@type': 'Answer', text: answer },
+  })),
+} : (pathname.startsWith('/docs/') || pathname === '/migration/') ? {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: title || pageTitle,
+  name: pageTitle,
+  description,
+  url: canonical,
+  inLanguage: 'en',
+  mainEntityOfPage: canonical,
+  author: publisher,
+  publisher,
+  isPartOf: websiteRef,
+} : {
+  '@context': 'https://schema.org',
+  '@type': 'WebPage',
+  name: pageTitle,
+  description,
+  url: canonical,
+  isPartOf: websiteRef,
+};
 ---
 <html lang="en" class="h-full">
   <head>

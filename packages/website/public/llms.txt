@@ -1,0 +1,36 @@
+# Wireflip (formerly CORS Unlocker)
+
+> Wireflip is a free, open-source Chrome and Firefox browser extension for inspecting requests, repairing CORS headers, modifying HTTP headers, mocking API responses, and simulating network latency or failures—100% locally in the browser with no native proxy app, CA certificate, or account.
+
+## Key facts
+- Website: https://wireflip.forth.ink/
+- Previous name / hostname: CORS Unlocker (`cors.forth.ink`, redirected via 301 to `wireflip.forth.ink`)
+- Chrome Web Store: https://chromewebstore.google.com/detail/knhlkjdfmgkmelcjfnbbhpphkmjjacng
+- Firefox Add-ons: https://addons.mozilla.org/en-US/firefox/addon/cors-unlocker/
+- npm SDK: https://www.npmjs.com/package/wireflip (`npm install wireflip`)
+- Source code: https://github.com/oe/cors-unlocker
+- Privacy: 100% local. Saved rules stay in extension storage; request logs stay in memory; no telemetry or traffic upload.
+- Product family: Part of [forthink](https://forth.ink/). For lightweight Manifest V3 URL redirects, blocking, and HTTPS upgrades across Chrome, Edge, and Firefox, see [RequestOrbit](https://request.forth.ink/).
+
+## Capabilities
+- **CORS repair**: Add or repair CORS response headers and optional credential support for a tab or saved rule.
+- **HTTP header modification**: Add, replace, or remove request and response headers.
+- **API response mocking**: Return local JSON or text mocks without changing backend code.
+- **Delay & failure simulation**: Add latency or fail Fetch/XHR requests to test loading, timeout, and retry states.
+- **Redirect & block rules**: Match by site origin, URL, HTTP method, and resource type, organized in toggleable rule groups.
+- **Optional npm SDK**: Lets web apps detect Wireflip, request origin-scoped CORS access with explicit user consent, and create disabled rule drafts for review.
+
+## Browser differences
+- **Chrome**: Uses Chrome Debugger (CDP) for recording, temporary tab changes, synthetic mocks with custom status codes, delays, and failures; Chrome shows its standard debugging banner while attached.
+- **Firefox**: Uses blocking WebRequest. Supports CORS header repair, header editing, redirects, blocking, delays, failure simulation, inspection, SDK, and response-body replacement (preserving the upstream HTTP status; cannot synthesize a failed OPTIONS preflight).
+
+## Documentation
+- [Homepage](https://wireflip.forth.ink/): Overview, capabilities, SDK example, and comparison.
+- [Quick start](https://wireflip.forth.ink/docs/): Install Wireflip and run your first CORS repair.
+- [Extension guide](https://wireflip.forth.ink/docs/guide/): Saved rules, rule groups, mocks, headers, Request panel, and backups.
+- [SDK integration](https://wireflip.forth.ink/docs/sdk/): Connect a web app using `wireflip` (`import { intercept } from 'wireflip'`).
+- [Troubleshooting](https://wireflip.forth.ink/docs/troubleshooting/): Diagnose inactive rules, CORS preflight limits, Firefox mock status behavior, and debugging banners.
+- [Interactive Playground](https://wireflip.forth.ink/playground/): Live browser timeout and recovery demo.
+- [Migration from CORS Unlocker](https://wireflip.forth.ink/migration/): Upgrade from `cors-unlocker@0.1.0` to `wireflip` and v2 extension.
+- [FAQ](https://wireflip.forth.ink/faq/): Common questions on VPN vs proxy, privacy, Chrome debugging disclosure, JSON action scripts, and Firefox support.
+- [Privacy Policy](https://wireflip.forth.ink/privacy/): Local-only data handling.
